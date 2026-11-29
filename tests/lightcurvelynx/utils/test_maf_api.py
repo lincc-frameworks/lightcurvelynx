@@ -160,7 +160,7 @@ def test_execute_maf_query_time_bounds():
         redshift=1.0,
     )
 
-    # Do the simulation with a rest-frame time window. We should get
+    # Do the simulation with a observer-frame time window. We should get
     # results at times [4.0, 5.0, 6.0].
     result, __import__ = execute_maf_query(
         toy_model,
