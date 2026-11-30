@@ -110,13 +110,14 @@ class SncosmoWrapperModel(SEDModel, CiteClass):
         """Return a list of the model's parameter names."""
         return self.source.param_names
 
-    def minphase(self, *, graph_state=None, **kwargs):
+    def minphase(self, graph_state=None, **kwargs):
         """Get the minimum phase of the model (in days relative to t0).
 
         Parameters
         ----------
         graph_state : GraphState, optional
-            An object mapping graph parameters to their values.
+            An object mapping graph parameters to their values. If provided, the sncosmo
+            model parameters will be updated based on this graph state before returning bounds.
         **kwargs : dict
             Additional keyword arguments, not used in this method.
 
@@ -131,13 +132,14 @@ class SncosmoWrapperModel(SEDModel, CiteClass):
             self._update_sncosmo_model_parameters(graph_state)
         return self.source.minphase()
 
-    def maxphase(self, *, graph_state=None, **kwargs):
+    def maxphase(self, graph_state=None, **kwargs):
         """Get the maximum phase of the model (in days relative to t0).
 
         Parameters
         ----------
-        graph_state : GraphState
-            An object mapping graph parameters to their values.
+        graph_state : GraphState, optional
+            An object mapping graph parameters to their values. If provided, the sncosmo
+            model parameters will be updated based on this graph state before returning bounds.
         **kwargs : dict
             Additional keyword arguments, not used in this method.
 
@@ -152,13 +154,14 @@ class SncosmoWrapperModel(SEDModel, CiteClass):
             self._update_sncosmo_model_parameters(graph_state)
         return self.source.maxphase()
 
-    def minwave(self, *, graph_state=None, **kwargs):
+    def minwave(self, graph_state=None, **kwargs):
         """Get the minimum wavelength of the model.
 
         Parameters
         ----------
         graph_state : GraphState, optional
-            An object mapping graph parameters to their values.
+            An object mapping graph parameters to their values. If provided, the sncosmo
+            model parameters will be updated based on this graph state before returning bounds.
         **kwargs : dict
             Additional keyword arguments, not used in this method.
 
@@ -173,13 +176,14 @@ class SncosmoWrapperModel(SEDModel, CiteClass):
             self._update_sncosmo_model_parameters(graph_state)
         return self.source.minwave()
 
-    def maxwave(self, *, graph_state=None, **kwargs):
+    def maxwave(self, graph_state=None, **kwargs):
         """Get the maximum wavelength of the model.
 
         Parameters
         ----------
         graph_state : GraphState, optional
-            An object mapping graph parameters to their values.
+            An object mapping graph parameters to their values. If provided, the sncosmo
+            model parameters will be updated based on this graph state before returning bounds.
         **kwargs : dict
             Additional keyword arguments, not used in this method.
 
