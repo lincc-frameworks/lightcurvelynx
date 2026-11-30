@@ -1,7 +1,6 @@
 import numpy as np
 from astropy import constants as const
 from astropy import units as u
-from astropy.modeling.physical_models import BlackBody
 
 # Precompute the scale factor to convert Angstrom to Hz. The full equation
 # is freq = _SPEED_OF_LIGHT_AA_HZ / wavelength, where wavelength is in
@@ -35,12 +34,12 @@ def black_body_luminosity_density_per_solid(temperature, radius, wavelengths):
     function may need to be converted to compatible units,
     e.g. multiply by 10^32.
     """
-    black_body = BlackBody(temperature * u.K)
-    # Convert intensity to units compatible with nJy flux density
     with np.errstate(over="ignore", invalid="ignore", under="ignore"):
-        intensity_per_freq = black_body(wavelengths * u.cm).to_value(
-            u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-        )
+        intensity_per_freq = eval_blackbody_aa_k(
+            temperature,  # Temperature is already in kelvins
+            wavelengths * 1e8,  # Convert cm to Angstroms
+        )  # In CGS units of erg/s/cm^2/Hz/steradian
+
     # In the Wien tail, finite-precision evaluation can overflow in intermediate
     # expm1 calculations; physically this corresponds to near-zero intensity.
     intensity_per_freq = np.nan_to_num(intensity_per_freq, nan=0.0, posinf=0.0, neginf=0.0)
