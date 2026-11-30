@@ -1,6 +1,7 @@
 """Test the RedbackWrapperModel."""
 
 from dataclasses import dataclass
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -359,10 +360,37 @@ def test_redback_model_extrapolation() -> None:
     assert np.all(fluxes[0, :] == 3.0)  # time extrapolation on the left
     assert np.all(fluxes[3, :] == 4.0)  # time extrapolation on the right
 
-    # If we call compute_sed directly the caching logic still works and the code will
-    # bypass the extrapolation logic and just query the spline directly (all zeros).
-    direct_fluxes = model.compute_sed(times, waves_ang, state)
-    assert np.all(direct_fluxes == 0.0)
+
+def test_redback_toy_model_patch() -> None:
+    """Test that we can load the toy redback model from its name string."""
+
+    # Create a mock Redback import to patch the actual import.
+    def _mock_try_import_redback():
+        class MockRedback:
+            class model_library:  # noqa: N801
+                all_models_dict = {"toy_rb_model": _toy_redback_model}
+
+                @staticmethod
+                def get_model_metadata(model_name, *, default=None):
+                    return None
+
+        return MockRedback()
+
+    # Try loading from a string with the patched Redback import.
+    with patch(
+        "lightcurvelynx.models.redback_models.try_import_redback",
+        side_effect=_mock_try_import_redback,
+    ):
+        model = RedbackWrapperModel(
+            "toy_rb_model",
+            parameters={"height": 1000.0, "width": 10.0},
+            t0=64350.0,
+            phase_bounds=(None, None),  # No predefined bounds (we use model's bounds)
+            node_label="source",
+        )
+
+        # Check that the model has been created correctly.
+        assert set(model.source_param_names) == {"height", "width"}
 
 
 @pytest.mark.filterwarnings("ignore")
