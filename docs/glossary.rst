@@ -9,7 +9,7 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **Bandflux** - A flux density averaged over passband transmission, in nJy. It is given by this equation (we always assume "photon counter" detector): :math:`\frac{\int_0^\infty F_\nu(\lambda) T(\lambda) \mathrm{d}\lambda/\lambda}{\int_0^\infty T(\lambda) \mathrm{d}\lambda/\lambda}`, where :math:`\lambda` is the wavelength, :math:`F_\nu(\lambda)` is the source flux density, and :math:`T(\lambda)` is the passband transmission.
 
-**BandfluxModel** - A ``BandfluxModel`` is a subclass of the ``BasePhysicalModel`` class that represents broadband photometry in specific bands (band fluxes), such as the g-band or r-band (instead of a full spectral energy distribution). See also :doc:`Adding New Models Notebook <notebooks/adding_models>`, :doc:`LightcurveTemplateModel Notebook <notebooks/lightcurve_source_demo>`, or :doc:`Custom Models and Effects <custom_models>`.
+**BandfluxModel** - A ``BandfluxModel`` is a subclass of the ``BasePhysicalModel`` class that represents broadband photometry in specific bands (observer-frame band fluxes), such as the g-band or r-band, instead of a full spectral energy distribution. See also :doc:`Adding New Models Notebook <notebooks/adding_models>`, :doc:`LightcurveTemplateModel Notebook <notebooks/lightcurve_source_demo>`, or :doc:`Custom Models and Effects <custom_models>`.
 
 **BasePhysicalModel** - ``BasePhysicalModel`` is a superclass for all nodes that represent physical phenomena that produce flux. ``BasePhysicalModel`` itself is a subclass of ``ParameterizedNode``. See also :doc:`Introduction Notebook <notebooks/introduction>` and :doc:`Adding New Models Notebook <notebooks/adding_models>`.
 
@@ -20,6 +20,10 @@ This page provides a list of topics with definitions and links to corresponding 
 **CCD-Level Observation Tables** - Observation tables that contain viewing information at the individual detector level. See also :doc:`CCD-Level Observation Tables Notebook <notebooks/ccd_obstables>`.
 
 **CatalogRADECSampler** - A node that samples positions (RA, Dec) from a table. See also :doc:`Sampling Positions Notebook <notebooks/sampling_positions>`.
+
+**Citation-Compass** - The `citation_compass <https://github.com/lincc-frameworks/citation-compass>`__ package from the LINCC Frameworks, used to track specifically annotated citations encountered during simulations. See also :doc:`Citations Notebook <notebooks/citations>`.
+
+**Data Based Sampling** - LightCurveLynx provides multiple classes for sampling parameters from a data set, including the ``GivenValueList``, ``GivenValueSampler``, and ``TableSampler`` nodes. These can be combined into more complex approaches, such as sampling from a kernel density estimate of the data. See :doc:`Advanced Sampling Notebook <notebooks/advanced_sampling>` for examples.
 
 **Dependency Graph (Parameters)** - A graph that represents the dependencies between parameters in the simulation. See also :doc:`Debugging Notebook <notebooks/debugging>`.
 
@@ -43,15 +47,17 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **GivenValueSelector** - A node that takes a single input parameter, an index, and uses it to look up the corresponding value in a given list. See also :doc:`Advanced Sampling Notebook <notebooks/advanced_sampling>`.
 
-**HATS** - A catalog data format that can be used to store LightCurveLynx results. See also `HATS Page <https://docs.lsdb.io/en/latest/data-access/hats.html>`_, :doc:`Frequently Asked Questions <faq>`, :doc:`Results and Output <results_and_output>`.
+**HATS** - A catalog data format that can be used to store LightCurveLynx results. See also `HATS Page <https://docs.lsdb.io/en/latest/data-access/hats.html>`__, :doc:`Frequently Asked Questions <faq>`, :doc:`Results and Output <results_and_output>`.
 
 **LightcurveTemplateModel** - A model that uses a predefined light curve as a template and interpolates it. See also :doc:`LightcurveTemplateModel Notebook <notebooks/lightcurve_source_demo>`.
 
 **LocationFreeObsTable** - An observation table that does not perform spatial filtering, e.g., all observations match any model's RA and Dec. See also :doc:`LocationFreeObsTable Notebook <notebooks/location_free_obstable>`.
 
+**MAF** - `Rubin Sim's Metric Analysis Framework (MAF) <https://rubin-sim.lsst.io/index.html>`__, is a tool used for evaluating the performance of survey strategies. To see how to run LightCurveLynx in conjunction with MAF, see :doc:`MAF Running LightCurveLynx Through Rubin's Metric Analysis Framework notebook <notebooks/pre_executed/maf_lynx>`.
+
 **MilkyWayCoordSampler** - A parameterized node used to sample positions in the Milky Way in (RA, Dec, distance). See also :doc:`Sampling Positions Notebook <notebooks/sampling_positions>`.
 
-**MOC** - A Multi-Order Coverage map (MOC) is a data structure for efficiently representing a spatial region on a sphere. See the `MOC IVOA note <https://www.ivoa.net/documents/MOC/>`_ for more details.
+**MOC** - A Multi-Order Coverage map (MOC) is a data structure for efficiently representing a spatial region on a sphere. See the `MOC IVOA note <https://www.ivoa.net/documents/MOC/>`__ for more details.
 
 **Model** - The term model refers to any physical phenomenon that produces flux. All models are implemented as subclasses of the ``SEDModel`` or ``BandfluxModel`` classes. Also called a *physical model*.
 
@@ -73,9 +79,11 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **ObsTable** - The ``ObsTable`` represents the set of data about the individual observations being simulated, including where the telescope is pointing (RA, Dec), footprint, and conditions affecting the detector noise. See also: :doc:`Survey Data <survey_data>` and :doc:`Introduction Notebook <notebooks/introduction>`.
 
-**OpSim** - A specific version of the ``ObsTable`` that stores data for the Rubin Observatory's LSST `Operations Simulator <https://www.lsst.org/scientists/simulations/opsim>`_ outputs. See also :doc:`Survey Data <survey_data>` and :doc:`OpSim Notebook <notebooks/opsim_notebook>`.
+**OpSim** - A specific version of the ``ObsTable`` that stores data for the Rubin Observatory's LSST `Operations Simulator <https://www.lsst.org/scientists/simulations/opsim>`__ outputs. See also :doc:`Survey Data <survey_data>` and :doc:`OpSim Notebook <notebooks/opsim_notebook>`.
 
 **Parameter** - A parameter within the model corresponds to a variable in the mathematical equations for simulating flux. Each run of the simulation effectively samples the parameters in the model and uses them to compute the flux for a given model. Parameters may themselves be the result of computations performed with other parameters. For example we may choose an object's brightness parameter from a Gaussian distribution that is parameterized by mean and standard deviation. Parameters are generated by nodes (``ParameterizedNode`` objects) and stored in the ``GraphState`` objects.
+
+**Parameter Collection** - A parameter collection is a ``ParameterizedNode`` subclass that acts like a Python dataclass. It stores a related set of parameters that are logically grouped together, making it easier to manage and access them within the simulation. See the :doc:`Advanced Sampling Notebook <notebooks/advanced_sampling>` for an example.
 
 **ParameterizedNode** - ParameterizedNodes are Python objects that are subclasses of the ``ParameterizedNode`` class and produce or use model parameters during the simulation. They contain built-in mechanisms for accepting samples of input parameters and producing dependent samples of output parameters. See also: *node*.
 
@@ -87,7 +95,7 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **Periodic Light Curves** - Light curves that repeat over time. See also: :doc:`LightcurveTemplateModel Notebook <notebooks/lightcurve_source_demo>`
 
-**Physical model** - A physical model is an astronomical phenomenon that is modeled using a subclass of ``BasePhysicalModel`` (usually also subclasses of ``SEDModel`` or ``BandfluxModel``) that represents a physical phenomenon that produces flux. See also: :doc:`Custom Models and Effects <custom_models>` and :doc:`Adding New Models Notebook <notebooks/adding_models>`.
+**Physical Model** - A physical model is an astronomical phenomenon that is modeled using a subclass of ``BasePhysicalModel`` (usually also subclasses of ``SEDModel`` or ``BandfluxModel``) that represents a physical phenomenon that produces flux. See also: :doc:`Custom Models and Effects <custom_models>` and :doc:`Adding New Models Notebook <notebooks/adding_models>`.
 
 **Randomness** - For information on controlling randomness, see :doc:`Randomness <randomness>`, :doc:`Frequently Asked Questions <faq>`, :doc:`Introduction Notebook <notebooks/introduction>`, and, for parallel computation, :doc:`Parallel Computation Notebook <notebooks/parallel_runs>`.
 
@@ -101,13 +109,15 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **SEDModel** - ``SEDModel`` is a subclass of the ``BasePhysicalModel`` class that specifically represents flux density of a physical source as a function of time and wavelength.
 
-**Spectrograph** - A spectrograph is an instrument that measures the flux density of a source as a function of wavelength. See also :doc:`Multiple Surveys Notebook <notebooks/multiple_surveys>` and :doc:`Spectrograph Demo Notebook <notebooks/spectrograph_demo>`.
+**Spectrograph** - A spectrograph is an instrument that measures the flux density of a source as a function of wavelength. See also :doc:`Multiple Surveys Notebook <notebooks/multiple_surveys>` and :doc:`Spectrograph Demo Notebook <notebooks/pre_executed/spectrograph_demo>`.
 
-**SurveyInfo** - The ``SurveyInfo`` object contains all the information about the survey(s) being simulated, including the observation information (``ObsTable``), passbands (``PassbandGroup``), and noise model for each survey. See also :doc:`Introduction Notebook <notebooks/introduction>` and :doc:`Survey Data <survey_data>`. For spectrograph simulations, see :doc:`Spectrograph Demo Notebook <notebooks/spectrograph_demo>`; for multiple surveys, see :doc:`Multiple Surveys Notebook <notebooks/multiple_surveys>`.
+**SurveyInfo** - The ``SurveyInfo`` object contains all the information about the survey(s) being simulated, including the observation information (``ObsTable``), passbands (``PassbandGroup``), and noise model for each survey. See also :doc:`Introduction Notebook <notebooks/introduction>` and :doc:`Survey Data <survey_data>`. For spectrograph simulations, see :doc:`Spectrograph Demo Notebook <notebooks/pre_executed/spectrograph_demo>`; for multiple surveys, see :doc:`Multiple Surveys Notebook <notebooks/multiple_surveys>`.
 
 **TableSampler** - A sampler that draws samples from a table of precomputed values. See also :doc:`Advanced Sampling Notebook <notebooks/advanced_sampling>`.
 
 **Time-Varying Effects** - For information on creating time-varying effects in simulations, see :doc:`Time Varying Effects Notebook <notebooks/time_varying_effects>`.
+
+**Time Windows** - LightCurveLynx allows users to filter observations to only those that occur within a window around the object's ``t0`` parameter using the ``obs_time_window_offset`` or ``rest_time_window_offset`` parameters. For some examples of this, see the :doc:`Basic SN Iqa <notebooks/simple_snia>`, :doc:`Mdwarf Flares <notebooks/mdwarf_flares>`, or :doc:`Redback <notebooks/pre_executed/redback_example>` notebooks.
 
 **UniformRADEC** - A sampler that draws uniform samples in right ascension and declination. See also :doc:`Sampling Positions Notebook <notebooks/sampling_positions>`.
 

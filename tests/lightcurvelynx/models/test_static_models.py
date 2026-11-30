@@ -5,7 +5,7 @@ from astropy import units as u
 from lightcurvelynx.astro_utils.sed import SED
 from lightcurvelynx.astro_utils.spectrograph import Spectrograph
 from lightcurvelynx.astro_utils.unit_utils import fnu_to_flam
-from lightcurvelynx.models.static_sed_model import StaticBandfluxModel, StaticSEDModel
+from lightcurvelynx.models.static_models import StaticBandfluxModel, StaticSEDModel
 from lightcurvelynx.utils.extrapolate import LinearDecay
 from lightcurvelynx.utils.io_utils import write_numpy_data
 
@@ -164,11 +164,11 @@ def test_multiple_static_seds() -> None:
         wavelengths=np.array([100.0, 200.0, 300.0, 400.0]),
         fluxes=np.array([20.0, 40.0, 40.0, 20.0]),
     )
-    model = StaticSEDModel([sed0, sed1], weights=[0.25, 0.75], seed=42, node_label="test")
+    model = StaticSEDModel([sed0, sed1], weights=[0.25, 0.75], node_label="test")
     assert len(model) == 2
 
     # Check that all of the indices are 0 or 1 and the split is approximately 25/75
-    params = model.sample_parameters(num_samples=10_000)
+    params = model.sample_parameters(num_samples=10_000, rng_info=np.random.default_rng(42))
     inds_0 = params["test"]["selected_idx"] == 0
     inds_1 = params["test"]["selected_idx"] == 1
     assert np.all(inds_0 | inds_1)
@@ -202,8 +202,8 @@ def test_multiple_static_seds() -> None:
     assert count == 2
 
     # If we reuse the same seed, we should get the same results.
-    model2 = StaticSEDModel([sed0, sed1], weights=[0.25, 0.75], seed=42, node_label="test")
-    params2 = model2.sample_parameters(num_samples=10_000)
+    model2 = StaticSEDModel([sed0, sed1], weights=[0.25, 0.75], node_label="test")
+    params2 = model2.sample_parameters(num_samples=10_000, rng_info=np.random.default_rng(42))
     assert np.all(params["test"]["selected_idx"] == params2["test"]["selected_idx"])
 
 
@@ -262,6 +262,17 @@ def test_single_static_bandflux() -> None:
     sg_pbg = Spectrograph.from_regular_grid(wave_start=150.0, wave_end=475.0, bin_width=50.0)
     with pytest.raises(NotImplementedError):
         _ = model.evaluate_spectra(times, sg_pbg, state)
+
+
+def test_single_static_bandflux_warns() -> None:
+    """Test that a Bandflux model warns the user if they try to use redshift or wave extrapolation."""
+    bandflux = {"r": 10.0, "g": 20.0, "b": 30.0}
+
+    with pytest.warns():
+        _ = StaticBandfluxModel(bandflux, redshift=1.0)
+
+    with pytest.warns():
+        _ = StaticBandfluxModel(bandflux, wave_extrapolation=LinearDecay(decay_width=10.0))
 
 
 def test_multiple_static_bandflux() -> None:

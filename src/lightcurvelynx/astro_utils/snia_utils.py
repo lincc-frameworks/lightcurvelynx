@@ -3,6 +3,7 @@ import numpy as np
 import scipy.integrate as integrate
 from astropy.coordinates import SkyCoord
 from astropy.cosmology import FlatLambdaCDM
+from citation_compass import cite_function
 from scipy.stats import norm
 from scipy.stats.sampling import NumericalInversePolynomial
 
@@ -11,13 +12,21 @@ from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.scipy_random import NumericalInversePolynomialFunc
 
 
+@cite_function
 def snia_volumetric_rates(redshift, r0=2.27e-5, alpha=1.7):
     """
-    SN Ia volumetric rate.
-    r_v(z) = r0 * (1+z)^alpha （SNe Ia yr^-1 Mpc^-3 h_70^3）
-    The default values are from Frohmaier et al. (2019).
-    r0 = 2.27+/-0.19e-5
-    alpha = 1.7+/-0.21
+    SN Ia volumetric rate, calculated using::
+
+        r_v(z) = r0 * (1+z)^alpha （SNe Ia yr^-1 Mpc^-3 h_70^3）
+
+    The default values are from Frohmaier et al. (2019)::
+
+        r0 = 2.27+/-0.19e-5
+        alpha = 1.7+/-0.21
+
+    References
+    -----------
+    Frohmaier et al. (2019).
 
     Parameters
     ----------
@@ -231,7 +240,7 @@ class HostmassX1Func(NumericalInversePolynomialFunc):
             in place as it is sampled.
         rng_info : numpy.random._generator.Generator or None, optional
             A given numpy random number generator to use for this computation. If not
-            provided, the function uses the node's random number generator.
+            provided, the function uses a new random number generator.
         **kwargs : dict, optional
             Additional function arguments.
 
@@ -241,7 +250,7 @@ class HostmassX1Func(NumericalInversePolynomialFunc):
             The result of the computation. This return value is provided so that testing
             functions can easily access the results.
         """
-        rng = rng_info if rng_info is not None else self._rng
+        rng = rng_info if rng_info is not None else np.random.default_rng()
         hostmass = self.get_param(graph_state, "hostmass")
 
         if graph_state.num_samples == 1:
