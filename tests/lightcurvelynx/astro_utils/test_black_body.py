@@ -29,6 +29,14 @@ def test_eval_blackbody(temp):
     assert np.allclose(sed_custom, sed_astropy.value, rtol=1e-6)
 
 
+def test_eval_blackbody_invalid_inputs():
+    """Test that eval_blackbody_aa_k raises errors for invalid inputs."""
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(-100, np.array([1000]))
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(5000, np.array([-1000]))
+
+
 def test_bolometric_luminosity():
     """Test that integral of black-body luminosity density is equal to the bolomertric luminosity"""
     speed_of_light = const.c.cgs.value
