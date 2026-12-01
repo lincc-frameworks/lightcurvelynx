@@ -74,6 +74,12 @@ def eval_blackbody_aa_k(temp, wave):
         A length N array of blackbody flux density values.
         Output is in CGS units of erg/s/cm^2/Hz/steradian.
     """
+    # Add basic validation for input parameters.
+    if temp <= 0:
+        raise ValueError("Temperature must be positive.")
+    if np.any(wave <= 0):
+        raise ValueError("Wavelengths must be positive.")
+
     # Compute the frequency corresponding to each wavelength in Angstroms in Hz.
     # (Hz * Angstrom) / Angstrom = Hz.
     freq_hz = _SPEED_OF_LIGHT_AA_HZ / wave

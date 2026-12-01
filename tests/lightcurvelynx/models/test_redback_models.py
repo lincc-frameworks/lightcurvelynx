@@ -360,6 +360,10 @@ def test_redback_model_extrapolation() -> None:
     assert np.all(fluxes[0, :] == 3.0)  # time extrapolation on the left
     assert np.all(fluxes[3, :] == 4.0)  # time extrapolation on the right
 
+    # If we call compute_sed directly, the code raises an error.
+    with pytest.raises(RuntimeError):
+        _ = model.compute_sed(times, waves_ang, state)
+
 
 def test_redback_toy_model_patch() -> None:
     """Test that we can load the toy redback model from its name string."""

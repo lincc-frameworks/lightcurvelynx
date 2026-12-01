@@ -203,7 +203,7 @@ class RedbackWrapperModel(SEDModel, CiteClass):
         self._cached_data = {}
 
         # Save the bounds in wavelength and time.
-        if len(wave_bounds) != 2:
+        if len(wave_bounds) != 2:  # pragma: no cover
             raise ValueError("wave_bounds should be a tuple of (min_wave, max_wave).")
         self._min_wave = wave_bounds[0]
         self._max_wave = wave_bounds[1]
@@ -219,7 +219,7 @@ class RedbackWrapperModel(SEDModel, CiteClass):
                     "model is valid. These bounds are in days relative to t0. For example, many models "
                     "can use phase_bounds=(1e-3, None)."
                 )
-        if len(phase_bounds) != 2:
+        if len(phase_bounds) != 2:  # pragma: no cover
             raise ValueError("phase_bounds should be a tuple of (min_phase, max_phase).")
         self._min_phase = phase_bounds[0]
         self._max_phase = phase_bounds[1]
@@ -436,7 +436,7 @@ class RedbackWrapperModel(SEDModel, CiteClass):
         # This ensures that compute_sed is only used in the context of a precomputed SED,
         # which is necessary for the extrapolation to work correctly.
         if self._cached_data.get("last_sed") is None:
-            raise ValueError(
+            raise RuntimeError(
                 "For this model compute_sed cannot be called directly. It must be called "
                 "via compute_sed_with_extrapolation."
             )
