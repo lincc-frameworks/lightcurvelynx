@@ -124,7 +124,7 @@ class PyLIMAWrapperModel(BandfluxModel, CiteClass):
             raise ValueError(
                 f"Invalid blend_flux_parameter '{blend_flux_parameter}'. "
                 f"Currently pyLIMa supports only 'fblend', 'ftotal', 'gblend' or 'noblend'"
-            )
+            )  # pragma: no cover
 
         # Add each source flux as a parameter by converting the input magnitudes.
         self.filters = list(source_mags.keys())
@@ -143,10 +143,10 @@ class PyLIMAWrapperModel(BandfluxModel, CiteClass):
                 blend_flux = Mag2FluxNode(blend_mags[filter_name]) if filter_name in blend_mags else 0.0
                 if blend_flux_parameter in ["ftotal", "gblend"]:
                     if source_mags[filter_name] is None:
-                        ValueError(
+                        raise ValueError(
                             f"Source magnitude was not provided for {filter_name}."
                             f"{blend_flux_parameter} cannot be calculated."
-                        )
+                        )  # pragma: no cover
                     source_flux = Mag2FluxNode(source_mags[filter_name])
                     if blend_flux_parameter == "ftotal":
                         param_val = BasicMathNode(
