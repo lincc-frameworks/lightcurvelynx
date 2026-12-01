@@ -3,9 +3,13 @@ import warnings
 import numpy as np
 from astropy import constants as const
 from astropy import units as u
-from astropy.modeling.models import BlackBody
+from citation_compass import cite_function
+
+# from astropy.modeling.models import BlackBody
 from scipy.integrate import solve_ivp
 
+from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
+from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
@@ -99,7 +103,6 @@ class LFBOTModel(SEDModel):
     N_orb: parameter, optional
         Number of orbits before merger.
         Defaults to 30.
-
     """
 
     def __init__(
@@ -107,18 +110,18 @@ class LFBOTModel(SEDModel):
         *,
         WR_mass=None,  # wolf-rayet star mass in solar masses
         BH_mass=None,  # in solar masses
-        alpha=None,  # disk viscosity
-        theta0=None,  # aspect ratio
-        p=None,  # outflow index, Mdot(r) ~ r^p
-        eta=None,  # engine efficiency
-        Mslow=None,
-        vslow=None,  # in cm/s
-        kap_slow=None,  # cm2/g
-        Mfast=None,  # * const.M_sun,
-        vfast=None,  # * const.c,
-        kap_fast=None,  # cm2/g
-        phi0=None,  # solid-angle fraction of slow outflow
-        N_orb=None,  # number of orbits before merger
+        alpha=0.03,  # disk viscosity
+        theta0=0.33,  # aspect ratio
+        p=0.6,  # outflow index, Mdot(r) ~ r^p
+        eta=0.03,  # engine efficiency
+        Mslow=9.8,  # in Msun
+        vslow=3.0e8,  # in cm/s
+        kap_slow=0.03,  # cm2/g
+        Mfast=0.1,  # in Msun
+        vfast=0.2,  # fraction of c
+        kap_fast=0.2,  # cm2/g
+        phi0=0.5,  # solid-angle fraction of slow outflow
+        N_orb=30,  # number of orbits before merger
         **kwargs,
     ):
         if (
@@ -134,32 +137,6 @@ class LFBOTModel(SEDModel):
             WR_mass = NumpyRandomFunc("uniform", low=10, high=40)
         if BH_mass is None:
             BH_mass = NumpyRandomFunc("uniform", low=1, high=20)
-        if alpha is None:
-            alpha = 0.03
-        if theta0 is None:
-            theta0 = 0.33
-        if p is None:
-            p = 0.6
-        if eta is None:
-            eta = 0.03
-        if Mslow is None:
-            Mslow = 9.8
-        if vslow is None:
-            vslow = 3.0e8
-        if kap_slow is None:
-            kap_slow = 0.03
-        if Mfast is None:
-            Mfast = 0.1
-        if vfast is None:
-            vfast = 0.2
-        if kap_fast is None:
-            kap_fast = 0.2
-        if phi0 is None:
-            phi0 = 0.5
-        if N_orb is None:
-            N_orb = 30
-        if Mfast > 1:
-            raise ValueError("Mfast must be less than or equal to 1 solar mass.")
 
         self.add_parameter(
             "WR_mass",
@@ -183,7 +160,7 @@ class LFBOTModel(SEDModel):
         self.add_parameter("N_orb", value=N_orb, description="Number of orbits before merger")
         self.add_parameter(
             "WR_R",
-            value=0.8 * (WR_mass / 10) ** 0.58,  # Rsun,
+            value=BasicMathNode("0.8 * (WR_mass / 10) ** 0.58", WR_mass=WR_mass),
             description="Radius of the WR star (pre-merger)",
         )
 
@@ -198,6 +175,7 @@ class LFBOTModel(SEDModel):
             self.set_parameter("ra", value=sampler.ra)
             self.set_parameter("dec", value=sampler.dec)
 
+    @cite_function
     def _lum_acc(self, t, state):
         """
         The equation describing the luminosity of the fast-outflow disk
@@ -238,6 +216,7 @@ class LFBOTModel(SEDModel):
         L_acc = L_acc0 * np.exp(-((tt / t_visc0) ** 0.28))
         return L_acc
 
+    @cite_function
     def _lum_shock(self, t, state):
         """
         The equation describing the luminosity from the shock interaction of
@@ -288,7 +267,6 @@ class LFBOTModel(SEDModel):
         energy resulting from the merger.
         From Brian D. Metzger (2022) DOI: 10.3847/1538-4357/ac6d59
 
-
         Parameters
         ----------
         lnt : float
@@ -299,14 +277,12 @@ class LFBOTModel(SEDModel):
         state : GraphState
              An object mapping graph parameters to their values.
 
-
         Returns
         -------
         [t * dE_eq, t * dE_pol] : list
             Incremental change in thermal energy, from equatorial mass flow
             and polar mass flow.
             ergs * s
-
 
         References
         -----------
@@ -326,6 +302,9 @@ class LFBOTModel(SEDModel):
 
         R = params["vfast"] * const.c.cgs.value * t
 
+        if params["Mfast"] > 1.0:
+            raise ValueError("Mfast must be less than or equal to 1 solar mass.")
+
         tdiff = (
             params["Mfast"] * const.M_sun.cgs.value * params["kap_fast"] / (4 * np.pi * R * const.c.cgs.value)
         )
@@ -338,6 +317,7 @@ class LFBOTModel(SEDModel):
         dE_pol = -E_pol / t - Lopt_rep + Lth
         return [t * dE_eq, t * dE_pol]
 
+    @cite_function
     def _fbot_luminosity(self, times, state):
         """
         Calculates FBOT luminosity by solving differential equation described
@@ -356,7 +336,6 @@ class LFBOTModel(SEDModel):
         [R_slow, R_fast] : list
             Contains the lists of radii of the slow and fast outflow.
             cm
-
         [L_slow, L_fast] : list
             Contains the lists of luminosities of the slow and fast outflow.
             ergs/s
@@ -404,7 +383,7 @@ class LFBOTModel(SEDModel):
 
     def compute_sed(self, times, wavelengths, graph_state):
         """
-        Constructs the SED by finding the blackbody temperature from luminosoities
+        Constructs the SED by finding the blackbody temperature from luminosities
         of the slow and fast outflows over the times in the times array and finding
         the flux for a blackbody at those temperatures and the distance of the model
 
@@ -413,7 +392,7 @@ class LFBOTModel(SEDModel):
         times : numpy.ndarray
             A length T array of observer frame timestamps in MJD.
         wavelengths : numpy.ndarray, optional
-            A length N array of observer frame wavelengths (in angstroms).
+            A length N array of observer frame wavelengths (in Angstroms).
         graph_state : GraphState
             An object mapping graph parameters to their values.
 
@@ -421,11 +400,9 @@ class LFBOTModel(SEDModel):
         -------
         tot_flux_array : 2-d numpy.ndarray
             A length T x N matrix of observer frame SED values (in nJy).
-
         """
         state = graph_state
         params = self.get_local_params(graph_state)
-        wavelengths = wavelengths * u.AA
 
         times_new = np.array(times - params["t0"]) * 86400.0  # time from merger in days to seconds
 
@@ -444,13 +421,11 @@ class LFBOTModel(SEDModel):
         array_fast = np.empty((len(T_fast), len(wavelengths)))
 
         for i, T in enumerate(T_slow):
-            bbs = BlackBody(temperature=T * u.K)
-            B_slow = bbs(wavelengths)
+            B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
             F_slow = (np.pi * (Rs[0][i] * u.cm**2) / (distance.to(u.cm) ** 2)) * u.sr * B_slow
             array_slow[i] = F_slow.to(u.nJy)
 
-            bbf = BlackBody(temperature=T_fast[i] * u.K)
-            B_fast = bbf(wavelengths)
+            B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
             F_fast = (np.pi * (Rs[1][i] * u.cm**2) / (distance.to(u.cm) ** 2)) * u.sr * B_fast
             array_fast[i] = F_fast.to(u.nJy)
 
