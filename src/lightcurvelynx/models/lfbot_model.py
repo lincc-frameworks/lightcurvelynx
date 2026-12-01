@@ -4,8 +4,6 @@ import numpy as np
 from astropy import constants as const
 from astropy import units as u
 from citation_compass import cite_function
-
-# from astropy.modeling.models import BlackBody
 from scipy.integrate import solve_ivp
 
 from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
