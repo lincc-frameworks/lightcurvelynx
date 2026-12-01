@@ -31,7 +31,7 @@ features and models of the LightCurveLynx package.
     CCD Level Obstables <notebooks/ccd_obstables>
     Sampling Object Positions <notebooks/sampling_positions>
     Passband Demo <notebooks/passband-demo>
-    Simulating Spectra <notebooks/spectrograph_demo>
+    Simulating Spectra <notebooks/pre_executed/spectrograph_demo>
     Debugging Models <notebooks/debugging>
     Combining Models (including Hosts/Sources) <notebooks/host_source_models>
     Extrapolation in Time and Wavelength <notebooks/extrapolation>
@@ -44,6 +44,7 @@ features and models of the LightCurveLynx package.
     Using Learned PZFlow Noise Models <notebooks/pre_executed/pzflow_noise_models>
     Data-Driven Noise from Rubin DP1 <notebooks/pre_executed/data_driven_noise_dp1>
     SN Ia Intrinsic Scatter Models <notebooks/intrinsic_scatter>
+    Metric Analysis Framework (MAF) Integration <notebooks/pre_executed/maf_lynx>
 
 Citations
 -----------------------------------------------------------------------------------------

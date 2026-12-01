@@ -1,6 +1,5 @@
 """The core functions for running the LightCurveLynx simulation."""
 
-import concurrent.futures
 import logging
 import warnings
 from pathlib import Path
@@ -11,9 +10,10 @@ from nested_pandas import NestedFrame
 from tqdm import tqdm
 
 from lightcurvelynx.astro_utils.spectrograph import Spectrograph
-from lightcurvelynx.obstable.obs_table import ObsTable
 from lightcurvelynx.survey_info import SurveyInfo
-from lightcurvelynx.utils.post_process_results import concat_results
+from lightcurvelynx.utils.parallelization_utils import JoblibExecutor, assert_safe_executor
+from lightcurvelynx.utils.post_process_results import concat_results, results_drop_empty
+from lightcurvelynx.utils.results_builder import SimulationResultBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,8 @@ class SimulationInfo:
         Whether to save the full filter names in the results (including survey prefix).
     progress_bar : bool
         Whether to show a progress bar during the simulation.
+    drop_empty_rows : bool
+        Whether to drop rows that have no observations after applying the filters.
     graph_state : GraphState, optional
         The predefined graph state to use to replay a previous simulation. If None,
         a new graph state is sampled.
@@ -91,6 +93,7 @@ class SimulationInfo:
         output_file_path=None,
         save_full_filter_names=False,
         progress_bar=True,
+        drop_empty_rows=False,
         graph_state=None,
         **kwargs,
     ):
@@ -110,6 +113,7 @@ class SimulationInfo:
         self.output_file_path = None
         self.save_full_filter_names = save_full_filter_names
         self.progress_bar = progress_bar
+        self.drop_empty_rows = drop_empty_rows
 
         if self.num_samples <= 0:
             raise ValueError("Number of samples must be a positive integer.")
@@ -210,6 +214,7 @@ class SimulationInfo:
                 output_file_path=batch_output_file_path,
                 save_full_filter_names=self.save_full_filter_names,
                 progress_bar=False,  # Don't show per-batch progress bars.
+                drop_empty_rows=self.drop_empty_rows,
                 graph_state=batch_graph_state,
                 **self.kwargs,
             )
@@ -217,7 +222,15 @@ class SimulationInfo:
         return batches
 
 
-def get_time_windows(t0, z, obs_time_window_offset, rest_time_window_offset):
+def get_time_windows(
+    t0,
+    z,
+    obs_time_window_offset,
+    rest_time_window_offset,
+    *,
+    first_survey_time=None,
+    last_survey_time=None,
+):
     """Get the time windows for each sample state based on the time window offset.
 
     Parameters
@@ -232,6 +245,14 @@ def get_time_windows(t0, z, obs_time_window_offset, rest_time_window_offset):
     rest_time_window_offset : tuple(float, float), optional
         A tuple specifying the rest-frame time window offset (start, end) relative
         to t0 in days. If None, no time window is applied.
+    first_survey_time : float or None optional
+        The time of the first survey in the observer frame. This is used to check
+        for samples that have no observations in the range. If not provided, no such
+        check is performed.
+    last_survey_time : float or None, optional
+        The time of the last survey in the observer frame. This is used to check
+        for samples that have no observations in the range. If not provided, no such
+        check is performed.
 
     Returns
     -------
@@ -287,6 +308,28 @@ def get_time_windows(t0, z, obs_time_window_offset, rest_time_window_offset):
         t0 = np.array([t0])
     start_times = t0 + before if before is not None else None
     end_times = t0 + after if after is not None else None
+
+    # If we have survey bounds, check and warn if objects are outside of that range.
+    if last_survey_time is not None and start_times is not None:
+        count = np.sum(start_times > last_survey_time)
+        total = len(start_times)
+        if count > 0:
+            print("Should warn.")
+            warnings.warn(
+                f"{count} of the {total} restricted time windows start after the "
+                f"last survey time ({last_survey_time}). These object will have no "
+                f"observations within the survey bounds."
+            )
+    if first_survey_time is not None and end_times is not None:
+        count = np.sum(end_times < first_survey_time)
+        total = len(end_times)
+        if count > 0:
+            print("Should warn.")
+            warnings.warn(
+                f"{count} of the {total} restricted time windows end before the "
+                f"first survey time ({first_survey_time}). These object will have no "
+                f"observations within the survey bounds."
+            )
 
     return start_times, end_times
 
@@ -344,68 +387,47 @@ def _simulate_lightcurves_batch(simulation_info):
     if realized_num_samples != requested_num_samples:
         logger.info(f"Sampled {requested_num_samples} sources into {realized_num_samples} rows.")
 
-    # Create a dictionary for the object level information, including any saved parameters.
-    # Some of these are placeholders (e.g. nobs) until they can be filled in during the simulation.
-    # These values are always pulled from the outer-most object (model), which most often
-    # corresponds to the source (as opposed to a host).
+    # Create the data structure to track all of the simulation information and add the
+    # standard top-level columns from the model (e.g., ra, dec, t0, redshift).
     logger.info("Setting up result data structures.")
     ra = np.atleast_1d(model.get_param(sample_states, "ra"))
     dec = np.atleast_1d(model.get_param(sample_states, "dec"))
-    results_dict = {
-        "id": list(range(realized_num_samples)),
-        "ra": ra.tolist(),
-        "dec": dec.tolist(),
-        "nobs": [0] * realized_num_samples,
-        "t0": np.atleast_1d(model.get_param(sample_states, "t0")).tolist(),
-        "z": np.atleast_1d(model.get_param(sample_states, "redshift")).tolist(),
-    }
+    t0 = np.atleast_1d(model.get_param(sample_states, "t0"))
+    redshift = np.atleast_1d(model.get_param(sample_states, "redshift"))
+    results_builder = SimulationResultBuilder(ra, dec, t0, redshift)
+
+    # Add any parameters the user wants to save.
     if simulation_info.param_cols is not None:
         for col in simulation_info.param_cols:
-            if col not in sample_states:
-                raise KeyError(
-                    f"Parameter column {col} not found in model parameters. "
-                    f"Available parameters are: {sample_states.get_all_params_names()}."
-                )
-            results_dict[col.replace(".", "_")] = np.atleast_1d(sample_states[col]).tolist()
+            results_builder.add_param_column(col, sample_states)
 
-    # Set up the nested array for the per-observation data, including ObsTable information.
-    nested_index = []
-    nested_dict = {
-        "mjd": [],
-        "filter": [],
-        "flux": [],
-        "fluxerr": [],
-        "flux_perfect": [],
-        "survey_idx": [],  # The index of the survey
-        "obs_idx": [],  # The index of the observation in the survey
-        "is_saturated": [],
-    }
+    # Add any obstable_save_cols to the light curves nested dictionary (note the
+    # base columns are already added).
     if obstable_save_cols is None:
         obstable_save_cols = []
     for col in obstable_save_cols:
-        nested_dict[col] = []
+        results_builder.add_per_observation_column(col, obs_table_list=obstable)
     if simulation_info.save_full_filter_names:
-        nested_dict["full_filter_name"] = []
+        results_builder.add_per_observation_column("full_filter_name", dtype=str)
 
-    # Create a second nested dictionary for the spectra if we are saving those.
-    spectra_index = []
-    spectra_dict = {
-        "mjd": [],
-        "waves": [],
-        "measured_flux": [],
-        "measured_flux_perfect": [],
-        "measured_flux_error": [],
-        "instrument": [],
-    }
-
-    # Determine which of the of the simulated positions match the pointings from each ObsTable.
-    logger.info("Performing range searches to find matching observations.")
+    # Determine which of the of the simulated positions match the pointings from each
+    # ObsTable. We warn if any of the time windows fall completely outside the surveys.
+    first_start = np.min([np.min(obstable[i]["time"]) for i in range(num_surveys)])
+    last_end = np.max([np.max(obstable[i]["time"]) for i in range(num_surveys)])
+    logger.info(
+        f"Performing range searches to find matching observations and comparing "
+        f"with the survey time range [{first_start}, {last_end}]."
+    )
     start_times, end_times = get_time_windows(
         model.get_param(sample_states, "t0"),
         model.get_param(sample_states, "redshift"),
         simulation_info.obs_time_window_offset,
         simulation_info.rest_time_window_offset,
+        first_survey_time=first_start,
+        last_survey_time=last_end,
     )
+
+    # Do the range searches to find matching observations for each object in each survey.
     all_obs_matches = [
         obstable[i].range_search(ra, dec, t_min=start_times, t_max=end_times) for i in range(num_surveys)
     ]
@@ -424,13 +446,8 @@ def _simulate_lightcurves_batch(simulation_info):
         unit="obj",
         disable=not simulation_info.progress_bar,
     ):
-        total_num_obs = 0
-
-        # Create an object-specific nested dictionary for this so we can sort by time
-        # (over all surveys) before appending to the overall nested dictionary.
-        # These will be collected as a list of lists/numpy arrays until they are
-        # all merged together.
-        object_nested_dict = {key: [] for key in nested_dict}
+        # Start the data accumulation for observation data for this object (over all surveys).
+        results_builder.start_new_object(idx)
 
         for survey_idx in range(num_surveys):
             # Find the indices, times, and filters where the current model is seen. Skip any
@@ -453,9 +470,9 @@ def _simulate_lightcurves_batch(simulation_info):
             # Split on whether we are evaluating bandfluxes or spectra.
             if isinstance(passbands[survey_idx], Spectrograph):
                 # This is a spectrograph, so we compute the spectra for the spectra column.
-                sg_waves = passbands[survey_idx].query_waves
+                query_waves = passbands[survey_idx].query_waves
 
-                sed = model.evaluate_sed(obs_times, sg_waves, state, rng_info=rng)
+                sed = model.evaluate_sed(obs_times, query_waves, state, rng_info=rng)
                 measured_flux_perfect = passbands[survey_idx].evaluate(sed)
 
                 # Simulate spectrograph noise.
@@ -474,15 +491,21 @@ def _simulate_lightcurves_batch(simulation_info):
 
                 # We append each spectral as a separate entry in the spectra nested dictionary.
                 for obs_idx, obs_time in enumerate(obs_times):
-                    spectra_dict["mjd"].append(obs_time)
-                    spectra_dict["waves"].append(sg_waves)
-                    spectra_dict["measured_flux_perfect"].append(measured_flux_perfect[obs_idx])
-                    spectra_dict["measured_flux"].append(measured_flux[obs_idx])
-                    spectra_dict["measured_flux_error"].append(measured_flux_error[obs_idx])
-                    spectra_dict["instrument"].append(passbands[survey_idx].instrument)
-
-                # Add the new entries to the spectra_index.
-                spectra_index.extend([idx] * nobs)
+                    # Because we are processing one observation at a time, we can save the extra columns
+                    # as individual values.
+                    extra_cols = {
+                        col: obstable[survey_idx].get_value_per_row(col, indices=obs_index, default=None)[0]
+                        for col in obstable_save_cols
+                    }
+                    results_builder.add_spectra_observations(
+                        mjd=obs_time,
+                        waves=passbands[survey_idx].bin_centers,
+                        measured_flux_perfect=measured_flux_perfect[obs_idx],
+                        measured_flux=measured_flux[obs_idx],
+                        measured_flux_error=measured_flux_error[obs_idx],
+                        instrument=passbands[survey_idx].instrument,
+                        **extra_cols,
+                    )
             else:
                 # This is a PassbandGroup integrator, so we compute the bandfluxes for the lightcurves column.
                 # Compute the bandfluxes and errors over just the given filters.
@@ -515,66 +538,44 @@ def _simulate_lightcurves_batch(simulation_info):
                 else:
                     saturation_flags = [False] * nobs
 
-                # Append the per-observation data to the nested dictionary, including
-                # any needed ObsTable columns. These are appended
-                object_nested_dict["mjd"].append(obs_times)
-                object_nested_dict["filter"].append(obs_filters)
-                object_nested_dict["flux_perfect"].append(bandfluxes_perfect)
-                object_nested_dict["flux"].append(bandfluxes)
-                object_nested_dict["fluxerr"].append(bandfluxes_error)
-                object_nested_dict["survey_idx"].append([survey_idx] * nobs)
-                object_nested_dict["is_saturated"].append(saturation_flags)
-                object_nested_dict["obs_idx"].append(obs_index)
-                for col in obstable_save_cols:
-                    if len(obs_index) > 0:
-                        col_data = obstable[survey_idx].get_value_per_row(
-                            col, indices=obs_index, default=None
-                        )
-                        object_nested_dict[col].append(col_data)
-
-                # Add the new entries to the light curve's nested index.
-                nested_index.extend([idx] * nobs)
-
-                # Add the survey name from the integrator information if we chose to save it.
+                # Create a dictionary of the extra columns to be added.
+                extra_cols = {
+                    col: obstable[survey_idx].get_value_per_row(col, indices=obs_index, default=None)
+                    for col in obstable_save_cols
+                }
                 if simulation_info.save_full_filter_names:
                     obs_filters = np.asarray(obs_filters)
                     full_filter_names = np.empty_like(obs_filters, dtype=object)
                     for filter_name in np.unique(obs_filters):
                         pb_obj = passbands[survey_idx][filter_name]
                         full_filter_names[obs_filters == filter_name] = pb_obj.full_name
-                    object_nested_dict["full_filter_name"].append(list(full_filter_names))
+                    extra_cols["full_filter_name"] = full_filter_names.tolist()
 
-            # Regardless of the integrator (instrument), we count the number of observations.
-            total_num_obs += nobs
+                # Save the values for this set of observations, including any extra columns.
+                results_builder.add_light_curve_observations(
+                    mjd=obs_times,
+                    filter=obs_filters,
+                    flux_perfect=bandfluxes_perfect,
+                    flux=bandfluxes,
+                    fluxerr=bandfluxes_error,
+                    survey_idx=[survey_idx] * nobs,
+                    obs_idx=obs_index,
+                    is_saturated=saturation_flags,
+                    **extra_cols,
+                )
 
-        # Sort the object nested dictionary by time (across all surveys) before appending to the
-        # overall nested dictionary (which will aggregate over all objects). We only do this
-        # if we have at least one non-spectral observation.
-        if len(object_nested_dict["mjd"]) > 0:
-            obj_survey_times = np.concatenate(object_nested_dict["mjd"])
-            sorted_indices = np.argsort(obj_survey_times, kind="stable")
-            for key in nested_dict:
-                nested_col_data = np.concatenate(object_nested_dict[key])
-                nested_dict[key].extend(nested_col_data[sorted_indices].tolist())
-
-        # The number of observations is the total across all surveys.
-        results_dict["nobs"][idx] = total_num_obs
+        # Finish this object and append it to the main results.
+        results_builder.append_current_object()
 
     # Create the nested frame and either save it to a file or return it directly.
     logger.info("Compiling results.")
-    results = NestedFrame(data=results_dict, index=list(range(realized_num_samples)))
-    nested_frame = pd.DataFrame(data=nested_dict, index=nested_index)
-    results = results.join_nested(nested_frame, "lightcurve")
+    results = results_builder.build_results(state=sample_states)
 
-    # Add the parameters as a pyarrow column.
-    params_array = sample_states.to_pyarrow_struct_array()
-    results["params"] = pd.Series(params_array, dtype=pd.ArrowDtype(params_array.type))
+    # Drop any rows that have neither lightcurve nor spectra data.
+    if simulation_info.drop_empty_rows:
+        results = results_drop_empty(results)
 
-    # Add in the spectra (if any were sampled).
-    if len(spectra_index) > 0:
-        spectra_frame = pd.DataFrame(data=spectra_dict, index=spectra_index)
-        results = results.join_nested(spectra_frame, "spectra")
-
+    # If we are writing the subsets out to files, write this subset.
     if simulation_info.output_file_path is not None:
         results.to_parquet(simulation_info.output_file_path)
         return simulation_info.output_file_path
@@ -589,7 +590,7 @@ def _simulate_lightcurves_parallel(simulation_info, executor, batch_size=1_000):
     ----------
     simulation_info : SimulationInfo
         The information needed to perform simulate a single batch of results.
-    executor : concurrent.futures.Executor, optional
+    executor : concurrent.futures.Executor
         The executor object to use for parallel processing.
     batch_size : int, optional
         The number of samples to process in each batch when using multiprocessing.
@@ -602,6 +603,9 @@ def _simulate_lightcurves_parallel(simulation_info, executor, batch_size=1_000):
         for each object. Otherwise the NestedFrame is saved to a file and the function
         returns that file's path.
     """
+    # Check that the executor settings are safe for LightCurveLynx models.
+    assert_safe_executor(executor)
+
     # Perform the simulation in parallel batches (with a single progress bar) and
     # combine the results. Since different frameworks may return either Future
     # objects or direct results from the map function, we check for both.
@@ -627,7 +631,6 @@ def simulate_lightcurves(
     model,
     num_samples,
     survey_info,
-    passbands=None,
     *,
     obstable_save_cols=None,
     param_cols=None,
@@ -640,6 +643,7 @@ def simulate_lightcurves(
     num_jobs=None,
     batch_size=100_000,
     save_full_filter_names=False,
+    drop_empty_rows=False,
     progress_bar=True,
     graph_state=None,
 ):
@@ -667,9 +671,6 @@ def simulate_lightcurves(
         are passed instead, they will be converted to SurveyInfo objects internally using
         the default passband group and noise model information. This functionality is provided for
         API backwards compatibility and will be removed in a future version.
-    passbands : PassbandGroup, Spectrograph or List of (PassbandGroup, Spectrograph), optional
-        This is unused and just provided for API backwards compatibility. It will be removed
-        in a future version.
     obs_time_window_offset : tuple(float, float), optional
         A tuple specifying the observer-frame time window offset (start, end) relative
         to t0 in days. This is used to filter the observations to only those within the
@@ -708,8 +709,11 @@ def simulate_lightcurves(
     num_jobs : int, optional
         If provided (and no executor is provided) creates a process pool (ProcessPoolExecutor)
         with the given number of workers to process the results.
+    drop_empty_rows : bool, optional
+        Whether to drop rows that have no observations. Default is False.
     batch_size : int, optional
-        The number of samples to process in each batch when using multiprocessing.
+        The number of samples to process in each batch. This applies both to serial and parallel
+        execution so that users can apply in-place filtering and file checkpoints during processing.
         Default is 100_000.
     save_full_filter_names : bool
         Whether to save the full filter names in the results (including survey prefix).
@@ -729,49 +733,15 @@ def simulate_lightcurves(
         output_file_path = Path(output_file_path)
         output_file_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Raise a meaningful deprecation warning if the user tries to use the passbands argument,
-    # which should now be included in the survey_info.
-    if passbands is not None:
-        warnings.warn(
-            "The passbands argument is deprecated and will be removed from future versions.",
-            category=FutureWarning,
-        )
-        if not isinstance(passbands, list):
-            passbands = [passbands]
-
-    # Preprocess the survey_info to convert it into a list of SurveyInfo objects if needed.
+    # Check the type of the survey_info argument and ensure it contains only SurveyInfo objects.
     if not isinstance(survey_info, list):
         survey_info = [survey_info]
     for idx, obj in enumerate(survey_info):
-        if isinstance(obj, ObsTable):
-            warnings.warn(
-                "Passing ObsTable objects directly in survey_info is deprecated and will be removed "
-                "in future versions. Please use SurveyInfo objects instead.",
-                category=FutureWarning,
-            )
-
-            # If we are given a passband use it. Otherwise fall back to the default.
-            if passbands is not None:
-                if idx >= len(passbands):
-                    raise ValueError(
-                        f"Not enough passbands provided for the number of ObsTables. "
-                        f"Expected at least {idx + 1} passbands, but got {len(passbands)}."
-                    )
-                passband = passbands[idx]
-            else:
-                passband = None
-
-            survey_info[idx] = SurveyInfo(obstable=obj, passbands=passband)
-        elif isinstance(obj, SurveyInfo):
-            if passbands is not None:
-                raise ValueError(
-                    "Cannot provide passbands argument when survey_info already contains SurveyInfo objects. "
-                    "Please include the passbands in the SurveyInfo objects instead."
-                )
-        else:
+        if not isinstance(obj, SurveyInfo):
             raise ValueError(
                 f"Invalid object in survey_info list at index {idx}. "
-                f"Expected ObsTable or SurveyInfo, but got {type(obj)}."
+                f"Expected SurveyInfo, but got {type(obj)}. Note that passing "
+                "ObsTable objects directly is no longer supported."
             )
 
     # Create the simulation info wrapper.
@@ -787,34 +757,52 @@ def simulate_lightcurves(
         param_cols=param_cols,
         output_file_path=output_file_path,
         save_full_filter_names=save_full_filter_names,
+        drop_empty_rows=drop_empty_rows,
         progress_bar=progress_bar,
         graph_state=graph_state,
     )
 
-    # If we are given a number of jobs, make sure the batch size is not larger than
-    # the number of samples per job.
-    if num_jobs is not None:
-        if num_jobs <= 0:  # pragma: no cover
-            raise ValueError("num_jobs must be a positive integer.")
-        if num_jobs > num_samples:  # pragma: no cover
-            num_jobs = num_samples
-        batch_size = np.min([batch_size, np.ceil(num_samples / num_jobs).astype(int)])
-        logger.info(f"Using num_jobs={num_jobs} and batch_size={batch_size} for parallel processing.")
+    # Compute the number of batches that will be needed, based on the batch size
+    # and number of samples.
+    if num_jobs is None:
+        num_jobs = 1  # Do this in serial.
+    elif num_jobs <= 0:  # pragma: no cover
+        raise ValueError("num_jobs must be a positive integer.")
+    batch_size = np.min([batch_size, np.ceil(num_samples / num_jobs).astype(int)])
+    num_batches = np.ceil(num_samples / batch_size).astype(int)
+    logger.info(f"Using num_jobs={num_jobs} and batch_size={batch_size} a total of {num_batches} batches.")
 
-    # If we do not have any parallelization information, perform in serial.
-    if executor is None and num_jobs is None:
-        return _simulate_lightcurves_batch(simulation_info)
-
-    # If we have an executor, use that.
+    # Run the simulations.
     if executor is not None:
+        # If we have an executor, use that regardless of the other settings.
         result_list = _simulate_lightcurves_parallel(simulation_info, executor, batch_size=batch_size)
+    elif num_batches == 1:
+        # We only have a single batch, so we can run it in serial.
+        result_list = [_simulate_lightcurves_batch(simulation_info)]
+    elif num_jobs == 1:
+        # We have multiple batches, but only one job, so we run them serially.
+        batches_list = simulation_info.split(batch_size=batch_size)
+        result_list = [_simulate_lightcurves_batch(batch) for batch in batches_list]
     else:
-        with concurrent.futures.ProcessPoolExecutor(max_workers=num_jobs) as executor:
-            result_list = _simulate_lightcurves_parallel(simulation_info, executor, batch_size=batch_size)
+        # We want to run in parallel, but did not provide and executor. We create a
+        # joblib executor with the specified number of jobs.
+        try:
+            from joblib import Parallel
+        except ImportError as err:
+            raise ImportError("joblib is required for parallel execution with JoblibExecutor.") from err
+
+        with Parallel(n_jobs=num_jobs, mmap_mode="c") as parallel:
+            result_list = _simulate_lightcurves_parallel(
+                simulation_info,
+                JoblibExecutor(parallel),
+                batch_size=batch_size,
+            )
 
     # If we returned the results directly, concatenate them into a single NestedFrame.
     # If we saved them to file, return the list of file paths.
-    if output_file_path is None:
+    if len(result_list) == 1:
+        results = result_list[0]
+    elif output_file_path is None:
         results = concat_results(result_list)
     else:
         results = result_list

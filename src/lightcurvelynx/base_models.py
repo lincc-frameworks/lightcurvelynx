@@ -53,6 +53,7 @@ static functions.
 
 from functools import partial
 
+import astropy.units as u
 import numpy as np
 
 from lightcurvelynx.graph_state import DependencyGraph, GraphState
@@ -691,8 +692,13 @@ class ParameterizedNode:
                 if graph_state.num_samples == 1:
                     graph_state.set(self.node_string, name, setter.value)
                 else:
-                    # Note we can't use np.full here in case setter.value is an array itself.
-                    repeated_value = np.array([setter.value] * graph_state.num_samples)
+                    # Note we can't use np.full here in case setter.value is an array itself,
+                    # and we need to handle the case where setter.value is an astropy unit.
+                    repeated_list = [setter.value] * graph_state.num_samples
+                    if isinstance(setter.value, u.Quantity):
+                        repeated_value = u.Quantity(repeated_list)
+                    else:
+                        repeated_value = np.array(repeated_list)
                     graph_state.set(self.node_string, name, repeated_value)
             elif setter.source_type == _ParameterSource.MODEL_PARAMETER:
                 graph_state.set(
@@ -908,7 +914,7 @@ class FunctionNode(ParameterizedNode):
 
     Examples
     --------
-    >>> my_func = TDFunc(random.randint, a=1, b=10)                # doctest: +SKIP
+    >>> my_func = TDFunc(random.integers, a=1, b=10)               # doctest: +SKIP
     >>> value1 = my_func()      # Sample from default range        # doctest: +SKIP
     >>> value2 = my_func(b=20)  # Sample from extended range       # doctest: +SKIP
 
@@ -920,7 +926,7 @@ class FunctionNode(ParameterizedNode):
     For example, the following will fail (because b is not defined in the
     constructor)::
 
-        my_func = TDFunc(random.randint, a=1)
+        my_func = TDFunc(random.integers, a=1)
         value1 = my_func(b=10.0)
     """
 

@@ -4,14 +4,14 @@ import warnings
 
 import numpy as np
 from astropy import units as u  # angstroms, nanojanskies for flux density
-from astropy.modeling.models import BlackBody
-from citation_compass import cite_function
+from citation_compass import CiteClass, cite_function
 from scipy import special
-from scipy.stats import binned_statistic
 
 from lightcurvelynx import _LIGHTCURVELYNX_BASE_DATA_DIR
+from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
 from lightcurvelynx.astro_utils.passbands import Passband
 from lightcurvelynx.astro_utils.pzflow_node import PZFlowNode
+from lightcurvelynx.base_models import ParameterizedNode
 from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
@@ -61,8 +61,8 @@ class MDwarfFlareModel(SEDModel):
         The temperature of the cold part of the flare in Kelvins.
         If not provided, uniform-randomly sampled between 9000 and 14000 K.
     balmer_jump_ratio : parameter, optional
-        the ratio of the spectral intensity below the balmer jump to above the balmer jump
-        (which is a blackbody at flare_temp). Defaults to 2
+        The ratio of the spectral intensity below the balmer jump to above the
+        balmer line (3645Å). If not provided, the model uses a default of 2.0.
     """
 
     def __init__(
@@ -74,6 +74,7 @@ class MDwarfFlareModel(SEDModel):
         flare_amplitude=None,
         flare_temp=None,
         balmer_jump_ratio=None,
+        MOC=None,
         **kwargs,
     ):
         # Check for cases where distance will be auto-computed from redshift and cosmology.
@@ -88,6 +89,10 @@ class MDwarfFlareModel(SEDModel):
                 "Distance is not provided, but will be computed from redshift "
                 "and cosmology. This may not match the expected distribution for "
                 "Galactic m-dwarf flares."
+            )
+        if kwargs.get("MOC") is not None and kwargs.get("distance") is not None:
+            warnings.warn(
+                "MOC is provided, but will not be used. To use MOC, set distance, ra, and dec to None"
             )
 
         super().__init__(**kwargs)
@@ -113,7 +118,7 @@ class MDwarfFlareModel(SEDModel):
             flow = Flow.from_file(_LIGHTCURVELYNX_BASE_DATA_DIR / "model_files/flare_flow.pzflow.pkl")
             node = PZFlowNode(flow)
             # the node has them in log space
-            star_temp = BasicMathNode("10 ** log_teff", log_teff=node.logTeff, label="mathnode")
+            star_temp = BasicMathNode("10 ** log_teff", log_teff=node.logTeff)
             # converting from solar radii to cm
             star_radius = BasicMathNode("10 ** log_radius * 6.96e10", log_radius=node.logRadius)
 
@@ -150,21 +155,26 @@ class MDwarfFlareModel(SEDModel):
             description="The temperature of the cold part of the flare in kelvins.",
         )
         if not self.has_valid_param("distance"):
-            sampler = MilkyWayCoordSampler(node_label="mw")
+            sampler = MilkyWayCoordSampler(survey_footprint=MOC)
             self.set_parameter("distance", value=sampler.distance_pc)
             if self.has_valid_param("ra") or self.has_valid_param("dec"):
                 warnings.warn(
-                    "Overwriting RA and Dec to match our distance distribution - \
-                    \nto avoid this, input all three values"
+                    "Overwriting RA and Dec to match our distance distribution -\n"
+                    "to avoid this, input all three values"
                 )
             self.set_parameter("ra", value=sampler.ra)
             self.set_parameter("dec", value=sampler.dec)
 
-        # downloading the passband once to use later
+        # Download the passband once to use later and extract the wavelengths.
         self._tess_band = Passband.from_svo("TESS/TESS.Red")
+        self._tess_waves = self._tess_band.waves
+
+        # The peak of the flare is the flare equation at time 0. Since it is
+        # independent of the parameters, we can evaluate it once and cache it.
+        self._peak_value = self._flare_eqn(np.array([0]))[0]
 
     @cite_function
-    def _flare_eqn(self, time, tpeak):
+    def _flare_eqn(self, time):
         """
         The equation that defines the shape for the Continuous Flare Model.
         From Tovar Mendoza et al. (2022) DOI 10.3847/1538-3881/ac6fe6
@@ -173,9 +183,7 @@ class MDwarfFlareModel(SEDModel):
         Parameters
         ----------
         time : 1-d numpy.ndarray
-            The time array to evaluate the flare over, days
-        tpeak : float
-            The center time of the flare peak in days
+            The time array to evaluate the flare over, in days relative to peak
 
         Returns
         -------
@@ -187,7 +195,6 @@ class MDwarfFlareModel(SEDModel):
         Tovar Mendoza et al. (2022) DOI 10.3847/1538-3881/ac6fe6
         """
         # Values were fit & calculated using MCMC 256 walkers and 30000 steps
-
         A, B, C, D1, D2, f1 = [
             0.9687734504375167,
             -0.251299705922117,
@@ -230,15 +237,16 @@ class MDwarfFlareModel(SEDModel):
         return eqn
 
     @cite_function
-    def _flare_model(self, time, tpeak, flare_fwhm, upsample=False, uptime=10):
+    def _flare_model(self, time, tpeak, flare_fwhm, *, normalize=True):
         """
-        The Continuous Flare Model evaluated for single-peak (classical) flare events.
-        Assumes Kepler bandpass; later modified to use parameters from TESS.
-        Reference: Tovar Mendoza et al. (2022) DOI 10.3847/1538-3881/ac6fe6
-        Code adapted from https://github.com/lupitatovar/Llamaradas-Estelares under MIT License.
+        The (peak-normalized) Continuous Flare Model evaluated for single-peak (classical)
+        flare events. Assumes Kepler bandpass; later modified to use parameters from TESS.
+
+        Code adapted from https://github.com/lupitatovar/Llamaradas-Estelares under
+        the MIT License.
 
         References
-        --------------
+        ----------
         Tovar Mendoza et al. (2022) DOI 10.3847/1538-3881/ac6fe6
         Davenport et al. (2014) http://arxiv.org/abs/1411.3723
         Jackman et al. (2018) https://arxiv.org/abs/1804.03377
@@ -252,10 +260,8 @@ class MDwarfFlareModel(SEDModel):
         flare_fwhm : float
             The Full Width at Half Maximum, timescale of the flare
             (scaling of the time array)
-        upsample: Bool
-            whether to upsample (we should not need to use this for lightcurvelynx)
-        uptime: float or int
-            how much to upsample by
+        normalize : bool, optional
+            Whether to normalize the flare to have a peak of 1.0 (default is True)
 
         Returns
         -------
@@ -266,57 +272,18 @@ class MDwarfFlareModel(SEDModel):
             the convolution of a Gaussian and double exponential
             and can be parameterized by three parameters: center time (tpeak), FWHM, and ampitude
         """
-
+        # Shift and scale the times relative to tpeak and clip, so we avoid numerical issues
+        # with extreme values
         t_new = (time - tpeak) / flare_fwhm
-        # clipping so we don't have errors with the function
         t_new = np.maximum(t_new, -200)
 
-        if upsample:
-            dt = np.nanmedian(np.diff(np.abs(t_new)))
-            timeup = np.linspace(min(t_new) - dt, max(t_new) + dt, t_new.size * uptime)
-
-            flareup = self._flare_eqn(timeup, tpeak)
-
-            # and now downsample back to the original time...
-
-            downbins = np.concatenate((t_new - dt / 2.0, [max(t_new) + dt / 2.0]))
-            flare, _, _ = binned_statistic(timeup, flareup, statistic="mean", bins=np.sort(downbins))
-        else:
-            flare = self._flare_eqn(t_new, tpeak)
-
+        # Compute the flare equation and normalize if needed.
+        flare = self._flare_eqn(t_new)
+        if normalize:
+            flare /= self._peak_value
         return flare
 
-    def _norm_flare_shape(self, time, tpeak, flare_fwhm, **kwargs):
-        """
-        Peak-normalized flare shape: exactly 1.0 at time == tpeak.
-
-        The Tovar Mendoza `amplitude` parameter is close to but not exactly
-        the peak flux (the peak of flare_model(..., amplitude=1) is ~0.95,
-        not 1.0), so we explicitly renormalize here rather than assume
-        amplitude == peak height. This allows us to use the TESS amplitude
-        distribution instead of what the parameter was originally meant for which was Kepler
-        ...hopefully :)
-
-        Parameters
-        ----------
-        time : 1-d numpy.ndarray
-            The time array to evaluate the flare over (days)
-        tpeak : float
-            The center time of the flare peak (days)
-        flare_fwhm : float
-            The Full Width at Half Maximum, timescale of the flare (days)
-        **kwargs
-            Optional, for upsampling in _flare_model
-
-        Returns
-        -------
-         normalized flare : 1-d numpy.ndarray
-            The flux of the flare model evaluated at each time
-        """
-        peak = self._flare_model(np.array([tpeak]), tpeak, flare_fwhm, **kwargs)[0]
-        return self._flare_model(time, tpeak, flare_fwhm, **kwargs) / peak
-
-    def _build_spectrum_bb_with_balmer(self, wavelengths, for_tess, temp_low=9000, balmer_jump_ratio=2):
+    def _build_spectrum_bb_with_balmer(self, wavelengths, temp_low=9000, balmer_jump_ratio=2):
         """
         Makes a spectrum for the flare temperature:
         Blackbody at 9000 K (default) where below the balmer jump,
@@ -326,43 +293,25 @@ class MDwarfFlareModel(SEDModel):
 
         Parameters
         ----------
-        wavelengths : np.ndarray or None
-            Wavelength values in angstroms. Must be None if for_tess==True
-        temp_low : float or int
-            temperature for the blackbody spectrum in Kelvin.
+        wavelengths : np.ndarray
+            Wavelength values in Angstroms.
+        temp_low : float
+            Temperature for the blackbody spectrum in Kelvin.
             default: 9000
-        balmer_jump_ratio : float or int
+        balmer_jump_ratio : float
             the multiplicative factor that the blackbody spectrum is multiplied by below
             the Balmer jump wavelength of 3645Å
             default: 2
-        for_tess : Bool
-            whether this is going to be used for the tess integrals.
-            If yes, tess's wavelength array is used and the wavelengths argument must be None.
 
         Returns
         -------
         Intensity : np.ndarray
             flare spectrum. units: erg / (Hz s sr cm**2 )
         """
-        if wavelengths is None and not for_tess:
-            raise ValueError("Must input wavelengths if for_tess is False")
-        elif wavelengths is not None and for_tess:
-            raise ValueError("Cannot input wavelengths if for_tess is True")
-
-        if for_tess:
-            wavelengths = self._tess_band.waves
-
-        if not isinstance(wavelengths, u.Quantity):
-            wavelengths = wavelengths * u.AA
-
-        if not isinstance(temp_low, u.Quantity):
-            temp_low = temp_low * u.K
-
-        bb_low = BlackBody(temperature=temp_low)
-        intensity = bb_low(wavelengths)
-        balmer_jump = 3645 * u.AA  # angstroms
+        intensity = eval_blackbody_aa_k(temp_low, wavelengths)
+        balmer_jump = 3645  # angstroms
         intensity[wavelengths < balmer_jump] *= balmer_jump_ratio
-        return intensity
+        return intensity * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
 
     def _tess_band_integrate(self, spectrum):
         """
@@ -377,44 +326,29 @@ class MDwarfFlareModel(SEDModel):
         Returns
         -------
         Quantity
-            The spectrum with the wavelength axis integrated out (tess's wavelengths)
+            The spectrum with the wavelength axis integrated out
+            (tess's wavelengths) in units of erg/(Hz s sr cm^2)
         """
         return self._tess_band.fluxes_to_bandflux(np.r_[[spectrum]]).item()
 
-    def _quiescent_flux_no_distance(self, temp_star, wavelengths, for_tess):
+    def _quiescent_flux_no_distance(self, temp_star, wavelengths):
         """
         Quiescent stellar spectral intensity. it's a blackbody
 
         Parameters
         ----------
-        temp_star : float or Quantity
-            assumed Kelvin if plain float
-        wavelengths : np.ndarray or None
-            Wavelength values; shape matches spectrum's wave axis
-        for_tess : Bool
-            whether this is going to be used for the tess integrals.
-            If yes, tess's wavelength array is used and the wavelengths argument must be None.
+        temp_star : float
+            The temperature of the star in Kelvin.
+        wavelengths : np.ndarray
+            Wavelength values in Angstroms.
 
         Returns
         -------
-        Quantity, shape (n_wave,), units erg/(Hz s sr cm^2)
-        it is now in terms of frequency and not wavelength
+        Quantity
+            The spectrum in units of erg/(Hz s sr cm^2).
         """
-        if wavelengths is None and not for_tess:
-            raise ValueError("Must input wavelengths if for_tess is False")
-        elif wavelengths is not None and for_tess:
-            raise ValueError("Cannot input wavelengths if for_tess is True")
-
-        if for_tess:
-            wavelengths = self._tess_band.waves
-
-        if not isinstance(wavelengths, u.Quantity):
-            wavelengths = wavelengths * u.AA  # otherwise it assumes frequency
-        if not isinstance(temp_star, u.Quantity):
-            temp_star = temp_star * u.K
-        bb = BlackBody(temperature=temp_star)
-        I_lam = bb(wavelengths)
-        return I_lam
+        I_lam = eval_blackbody_aa_k(temp_star, wavelengths)
+        return I_lam * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
 
     def compute_sed(self, times, wavelengths, graph_state):
         """Draw effect-free observer frame flux densities.
@@ -442,29 +376,38 @@ class MDwarfFlareModel(SEDModel):
             A length T x N matrix of observer frame SED values (in nJy).
         """
         params = self.get_local_params(graph_state)  # has everything that was instantiated
-        wavelengths = wavelengths * u.AA  # angstroms
 
         # adding the units for radius
         constants = np.pi * params["star_radius"] ** 2 * u.sr * (u.cm**2)
 
-        norm_shape = (
-            self._norm_flare_shape(times, params["t0"], params["flare_fwhm"]) * params["flare_amplitude"]
-        )
-        # if we want to upsample it we can add that here
+        # Compute the shape of the flare we are going to apply.
+        norm_shape = self._flare_model(times, params["t0"], params["flare_fwhm"])
+        norm_shape = norm_shape * params["flare_amplitude"]
+
+        # Compute the flare spectrum in the TESS band and full wavelength range.
         I_flare_for_tess = self._build_spectrum_bb_with_balmer(
-            wavelengths=None, temp_low=params["flare_temp"], for_tess=True
+            wavelengths=self._tess_waves,
+            temp_low=params["flare_temp"],
+            balmer_jump_ratio=params["balmer_jump_ratio"],
         )
         I_flare_full = self._build_spectrum_bb_with_balmer(
-            wavelengths=wavelengths, temp_low=params["flare_temp"], for_tess=False
+            wavelengths=wavelengths,
+            temp_low=params["flare_temp"],
+            balmer_jump_ratio=params["balmer_jump_ratio"],
         )
         integral_flare = self._tess_band_integrate(I_flare_for_tess)
+
+        # Compute the quiescent stellar flux in the TESS band and full wavelength range.
         I_star_for_tess = self._quiescent_flux_no_distance(
-            params["star_temp"], wavelengths=None, for_tess=True
+            params["star_temp"],
+            wavelengths=self._tess_waves,
         )
         I_star_full = self._quiescent_flux_no_distance(
-            params["star_temp"], wavelengths=wavelengths, for_tess=False
+            params["star_temp"],
+            wavelengths=wavelengths,
         )
         integral_star = self._tess_band_integrate(I_star_for_tess)
+
         flux_flare_no_distance = (
             constants * (integral_star / integral_flare) * norm_shape[:, None] * I_flare_full[None, :]
         )
@@ -476,5 +419,46 @@ class MDwarfFlareModel(SEDModel):
             distance = distance * u.parsec
 
         total_flux_at_earth = total_no_distance / ((distance.to(u.cm)) ** 2)
-        flux_density = (total_flux_at_earth).to(u.nJy, equivalencies=u.spectral_density(wavelengths[:, None]))
+        flux_density = (total_flux_at_earth).to(
+            u.nJy, equivalencies=u.spectral_density(wavelengths[:, None] * u.AA)
+        )
         return flux_density
+
+
+class MDwarfSamplerKowalski2013(ParameterizedNode, CiteClass):
+    """Sampler for M dwarf flare parameters based on Kowalski et al. (2013).
+
+    This is a node that samples and generates values for the following parameters:
+
+    * t_peak: Blackbody temperature of the flare component (in Kelvin). Estimated using a normal
+      distribution with mean=11111 and standard deviation=1744 based on Table 7 of
+      Kowalski et al. (2013).
+    * balmer_jump_ratio: Balmer jump ratio of the flare component. Estimated using a uniform
+      distribution with low=1.03 and high=2.04 based on Kowalski et al. (2013).
+
+    References
+    ----------
+    Parameters sampled from Table 7 and 8 of Kowalski et al. (2013).
+    DOI: 10.1088/0067-0049/207/1/15
+    """
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.add_parameter(
+            "t_peak",
+            NumpyRandomFunc("normal", loc=11111, scale=1744),
+            description="Blackbody temperature of the flare component (in Kelvin).",
+        )
+
+        # Table 8 of Kowalski et al. (2013) gives a samples of HB flux/Total flux. If we
+        # denote the extra Balmer flux as b and the base flux as a, then the given ratio
+        # is r = b / (b + a). The Balmer jump ratio we need is R = (b + a) / a. We can
+        # then express the Balmer jump ratio in terms of r as R = 1 / (1 - r) and use this
+        # relation to convert the bounds from r in [0.03, 0.51] to the corresponding bounds
+        # for R in (1.03, 2.04). Since Table 8 has too few points to reliably determine the
+        # distribution, we just sample uniformly from this range.
+        self.add_parameter(
+            "balmer_jump_ratio",
+            NumpyRandomFunc("uniform", low=1.03, high=2.04),
+            description="Balmer jump ratio of the flare component.",
+        )

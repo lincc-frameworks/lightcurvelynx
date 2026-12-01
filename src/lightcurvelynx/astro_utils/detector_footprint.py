@@ -417,14 +417,10 @@ class DetectorFootprint:
             ax.legend()
 
             # Adjust the bounding box to include all the points.
-            if xmin < pixel_x.min():
-                xmin = pixel_x.min() - 2.0
-            if xmax > pixel_x.max():
-                xmax = pixel_x.max() + 2.0
-            if ymin < pixel_y.min():
-                ymin = pixel_y.min() - 2.0
-            if ymax > pixel_y.max():
-                ymax = pixel_y.max() + 2.0
+            xmin = np.min([xmin, pixel_x.min() - 2.0])
+            xmax = np.max([xmax, pixel_x.max() + 2.0])
+            ymin = np.min([ymin, pixel_y.min() - 2.0])
+            ymax = np.max([ymax, pixel_y.max() + 2.0])
 
         ax.set_title("Detector Footprint")
         ax.set_xlabel("Pixel X")
@@ -450,8 +446,8 @@ class DetectorFootprint:
 
         References
         ----------
-        Merritt et al., 2025, https://arxiv.org/abs/2506.02804
-        Holman et al., 2025, https://arxiv.org/abs/2506.02140
+        * Merritt et al., 2025, https://arxiv.org/abs/2506.02804
+        * Holman et al., 2025, https://arxiv.org/abs/2506.02140
 
         Parameters
         ----------
@@ -513,9 +509,10 @@ class DetectorFootprint:
         Create a detector footprint from a preset survey name.
 
         Supported presets are:
-        - "lsst": The LSST (Rubin Observatory) detector footprint (all 189 detectors)
-        - "lsst-approx": An approximate LSST detector footprint (much faster)
-        - "lsst-ccd": A single CCD of the LSST detector array.
+
+            - "lsst": The LSST (Rubin Observatory) detector footprint (all 189 detectors)
+            - "lsst-approx": An approximate LSST detector footprint (much faster)
+            - "lsst-ccd": A single CCD of the LSST detector array.
 
         Parameters
         ----------

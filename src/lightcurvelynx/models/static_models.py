@@ -2,6 +2,7 @@
 
 import numpy as np
 from astropy import units as u
+from citation_compass import cite_function
 
 from lightcurvelynx.astro_utils.sed import SED
 from lightcurvelynx.math_nodes.given_sampler import GivenValueSampler
@@ -34,18 +35,12 @@ class StaticSEDModel(SEDModel):
     weights : numpy.ndarray, optional
         A length N array indicating the relative weight from which to select
         an SED at random. If None, all SEDs will be weighted equally.
-    seed : int, optional
-        The seed to set the node's default random number generator. If None, then a random seed is used.
-        This parameter is for testing and has no effect when a user-provided random number generator is
-        used during simulation. Default: None
     """
 
     def __init__(
         self,
         sed_values,
         weights=None,
-        *,
-        seed=None,
         **kwargs,
     ):
         # If only a single SED was passed, then put it in a list by itself.
@@ -72,7 +67,7 @@ class StaticSEDModel(SEDModel):
 
         # Create a parameter that indicates which SED was sampled in each simulation.
         all_inds = list(range(len(self.sed_values)))
-        self._sampler_node = GivenValueSampler(all_inds, weights=weights, seed=seed)
+        self._sampler_node = GivenValueSampler(all_inds, weights=weights)
         self.add_parameter(
             "selected_idx",
             value=self._sampler_node,
@@ -113,6 +108,7 @@ class StaticSEDModel(SEDModel):
         return cls(sed_values=sed_data, **kwargs)
 
     @classmethod
+    @cite_function
     def from_synphot(cls, sp_model, waves=None, **kwargs):
         """Generate the spectrum from a given synphot model.
 
@@ -216,7 +212,6 @@ class StaticBandfluxModel(BandfluxModel):
     * dec - The object's declination in degrees. [from PhysicalModel]
     * distance - The object's luminosity distance in pc. [from PhysicalModel]
     * ra - The object's right ascension in degrees. [from PhysicalModel]
-    * redshift - The object's redshift. [from PhysicalModel]
     * t0 - The t0 of the zero phase, date. [from PhysicalModel. Not used.]
 
     Attributes
