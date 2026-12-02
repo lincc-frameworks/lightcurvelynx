@@ -83,6 +83,10 @@ class _ParameterSource:
     allow_gradient : bool
         Allow gradients to be computed at this variable.
         Default: False
+    validators : list of ParameterValidators
+        A list of validator objects that check the validity of the parameter's value.
+        Predefined validators can be found in utils.parameter_validators.
+        Default: None
     """
 
     # Class variables for the source enum.
@@ -92,7 +96,14 @@ class _ParameterSource:
     FUNCTION_NODE = 3
     COMPUTE_OUTPUT = 4
 
-    def __init__(self, parameter_name, source_type=0, node_name="", description=None):
+    def __init__(
+        self,
+        parameter_name,
+        source_type=0,
+        node_name="",
+        description=None,
+        validators=None,
+    ):
         self.parameter_name = parameter_name
         self.node_name = node_name
         self.source_type = source_type
@@ -100,6 +111,7 @@ class _ParameterSource:
         self.value = None
         self.dependency = None
         self.description = description
+        self.validators = validators
 
     def help(self):
         """Display help information about this parameter."""
@@ -119,6 +131,11 @@ class _ParameterSource:
             print(f"    Source: Result of FUNCTION_NODE {str(self.dependency)}")
         elif self.source_type == self.COMPUTE_OUTPUT:
             print("    Source: Result of computation within this node")
+
+        # Display information on the val
+        if self.validators is not None:
+            for validator in self.validators:
+                print(f"    Validator: {validator.error_message}")
 
     def set_from_parameter_source(self, source_info):
         """Set the parameter from another _ParameterSource. This effectively
@@ -445,7 +462,7 @@ class ParameterizedNode:
             raise ValueError("No graph_state given.")
         return graph_state[self.node_string]
 
-    def set_parameter(self, name, value=None, **kwargs):
+    def set_parameter(self, name, value=None, validators=None, **kwargs):
         """Set the source of a single *existing* parameter in the ParameterizedNode.
 
         Parameters within a node are actually a mapping of the parameter name
@@ -466,6 +483,10 @@ class ParameterizedNode:
         value : any, optional
             The information to use to set the parameter. Can be a constant,
             function, ParameterizedNode, or self.
+        validators : list of ParameterValidators
+            A list of validator objects that check the validity of the parameter's value.
+            Predefined validators can be found in utils.parameter_validators.
+            Default: None
         **kwargs : dict, optional
            All other keyword arguments, possibly including the parameter setters.
 
@@ -531,6 +552,11 @@ class ParameterizedNode:
             # Case 4: The value is constant (including None).
             self.setters[name].set_as_constant(value)
 
+        # Set any validators for this parameter if provided. These are called after the value
+        # is set during the sampling stage.
+        if validators is not None:
+            self.setters[name].validators = validators
+
     def set_allow_gradient(self, name, allow_gradient):
         """Turn on or off the ability to compute a gradient for this variable.
 
@@ -543,7 +569,15 @@ class ParameterizedNode:
         """
         self.setters[name].allow_gradient = allow_gradient
 
-    def add_parameter(self, name, value=None, allow_gradient=None, description=None, **kwargs):
+    def add_parameter(
+        self,
+        name,
+        value=None,
+        allow_gradient=None,
+        description=None,
+        validators=None,
+        **kwargs,
+    ):
         """Add a single *new* parameter to the ParameterizedNode.
 
         Note
@@ -567,6 +601,10 @@ class ParameterizedNode:
             Default: None
         description : str, optional
             A brief description of the parameter.
+        validators : list of ParameterValidators
+            A list of validator objects that check the validity of the parameter's value.
+            Predefined validators can be found in utils.parameter_validators.
+            Default: None
         **kwargs : dict, optional
            All other keyword arguments, possibly including the parameter setters.
 
@@ -593,7 +631,7 @@ class ParameterizedNode:
             node_name=str(self),
             description=description,
         )
-        self.set_parameter(name, value, **kwargs)
+        self.set_parameter(name, value, validators=validators, **kwargs)
 
         # Check if we should override allow_gradient.
         if allow_gradient is not None:
@@ -722,6 +760,15 @@ class ParameterizedNode:
         # call the compute function to fill them in.
         if any_compute:
             self.compute(graph_state, rng_info)
+
+        # After **all** the parameters in this node have been set, we loop over them to check
+        # validity. Depending on the validator's setting, this will either raise an error or
+        # issue a warning if the parameter values are invalid.
+        for name, setter in self._parameter_setters.items():
+            values = graph_state[self.node_string].get(name, None)
+            if setter.validators is not None:
+                for validator in setter.validators:
+                    validator(values, param_name=name)
 
     def sample_parameters(self, given_args=None, num_samples=1, rng_info=None, sample_offset=0):
         """Sample the model's underlying parameters if they are provided by a function
