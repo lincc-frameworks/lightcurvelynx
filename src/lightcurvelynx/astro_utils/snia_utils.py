@@ -2,7 +2,7 @@ import astropy.units as u
 import numpy as np
 import scipy.integrate as integrate
 from astropy.coordinates import SkyCoord
-from astropy.cosmology import FlatLambdaCDM
+from astropy.cosmology import Cosmology, FlatLambdaCDM
 from citation_compass import cite_function
 from scipy.stats import norm
 from scipy.stats.sampling import NumericalInversePolynomial
@@ -10,6 +10,52 @@ from scipy.stats.sampling import NumericalInversePolynomial
 from lightcurvelynx.base_models import FunctionNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.scipy_random import NumericalInversePolynomialFunc
+
+# The default cosmological parameters used when no cosmology is given.
+_DEFAULT_H0 = 73.0
+_DEFAULT_OMEGA_M = 0.3
+
+
+def _resolve_cosmology(cosmology=None, H0=None, Omega_m=None):
+    """Get the astropy cosmology object to use for the SN Ia calculations.
+
+    Either a full astropy cosmology object is given (for example a ``Flatw0waCDM``),
+    or a flat LambdaCDM cosmology is built from H0 and Omega_m (using the defaults
+    for any value not given).
+
+    Parameters
+    ----------
+    cosmology : astropy.cosmology.Cosmology or None, optional
+        The cosmology to use. If None, a FlatLambdaCDM is built from H0 and Omega_m.
+    H0 : float or None, optional
+        The Hubble constant (in km/s/Mpc) for the flat LambdaCDM cosmology. Must not be
+        given together with cosmology. If None, defaults to 73.0.
+    Omega_m : float or None, optional
+        The matter density for the flat LambdaCDM cosmology. Must not be given together
+        with cosmology. If None, defaults to 0.3.
+
+    Returns
+    -------
+    cosmo : astropy.cosmology.Cosmology
+        The cosmology object.
+    """
+    if cosmology is not None:
+        if H0 is not None or Omega_m is not None:
+            raise ValueError(
+                "Specify either a cosmology object or H0 and Omega_m, not both. "
+                "The cosmology object already defines H0 and Omega_m."
+            )
+        if not isinstance(cosmology, Cosmology):
+            raise TypeError(
+                f"cosmology must be an astropy.cosmology.Cosmology object. Got {type(cosmology)}."
+            )
+        return cosmology
+
+    H0 = _DEFAULT_H0 if H0 is None else H0
+    Omega_m = _DEFAULT_OMEGA_M if Omega_m is None else Omega_m
+    if not isinstance(H0, int | float) or not isinstance(Omega_m, int | float):
+        raise ValueError("H0 and Omega_m must be constants.")
+    return FlatLambdaCDM(H0=H0, Om0=Omega_m)
 
 
 @cite_function
@@ -53,9 +99,10 @@ def num_snia_per_redshift_bin(
     zmax=10,
     znbins=20,
     solid_angle=None,
-    H0=73.0,
-    Omega_m=0.3,
+    H0=None,
+    Omega_m=None,
     vol_rate_function=snia_volumetric_rates,
+    cosmology=None,
 ):
     """
     Calculate the number of SNe Ia in each redshift bin based on rates.
@@ -77,12 +124,18 @@ def num_snia_per_redshift_bin(
         Number of redshift bins for calculating SNe Ia numbers.
     solid_angle: float
         Solid angle for calculating the number of SNe (in sr).
-    H0: float
-        The Hubble Constant.
-    Omega_m: float
-        The matter density.
+    H0: float or None
+        The Hubble Constant (in km/s/Mpc) of a flat LambdaCDM cosmology. Must not be
+        given together with cosmology. If neither is given, defaults to 73.0.
+    Omega_m: float or None
+        The matter density of a flat LambdaCDM cosmology. Must not be given together
+        with cosmology. If neither is given, defaults to 0.3.
     vol_rate_function: Callable
         The function that defines the volumetric rate. Default is snia_volumetric_rates.
+    cosmology: astropy.cosmology.Cosmology or None
+        The cosmology used for the comoving volume and the h_70 scaling of the rates,
+        for example ``Flatw0waCDM(H0=70, Om0=0.3, w0=-0.9, wa=-0.2)``. If None, a
+        FlatLambdaCDM cosmology is built from H0 and Omega_m.
 
     Returns
     -------
@@ -95,7 +148,7 @@ def num_snia_per_redshift_bin(
     if solid_angle is None:
         solid_angle = 4 * np.pi
 
-    cosmo = FlatLambdaCDM(H0=H0, Om0=Omega_m)
+    cosmo = _resolve_cosmology(cosmology, H0=H0, Omega_m=Omega_m)
 
     zarr = np.linspace(zmin, zmax, znbins + 1)
 
@@ -105,7 +158,8 @@ def num_snia_per_redshift_bin(
     dV = solid_angle * cosmo.differential_comoving_volume(
         int_arr
     )  # * 4pi because differential_comoving_volume is per solid angle
-    r_v = vol_rate_function(int_arr) * (H0 / 70.0) ** 3
+    # The rates are given in units of h_70^3, so scale them by the cosmology's H0.
+    r_v = vol_rate_function(int_arr) * (cosmo.H0.to_value("km / (Mpc s)") / 70.0) ** 3
     dn_dz = r_v * dV.value / (1.0 + int_arr)
 
     num_sn = integrate.trapezoid(dn_dz, int_arr, axis=1)
@@ -314,19 +368,23 @@ class DistModFromRedshift(FunctionNode):
     ----------
     redshift : function or constant
         The function or constant providing the redshift value.
-    H0 : constant
-        The Hubble constant.
-    Omega_m : constant
-        The matter density Omega_m.
+    H0 : constant or None
+        The Hubble constant (in km/s/Mpc) of a flat LambdaCDM cosmology. Must not be
+        given together with cosmology. If neither is given, defaults to 73.0.
+    Omega_m : constant or None
+        The matter density Omega_m of a flat LambdaCDM cosmology. Must not be given
+        together with cosmology. If neither is given, defaults to 0.3.
+    cosmology : astropy.cosmology.Cosmology or None
+        The cosmology used to compute the distance modulus, for example
+        ``Flatw0waCDM(H0=70, Om0=0.3, w0=-0.9, wa=-0.2)``. If None, a FlatLambdaCDM
+        cosmology is built from H0 and Omega_m.
     **kwargs : dict, optional
         Any additional keyword arguments.
     """
 
-    def __init__(self, redshift, H0=73.0, Omega_m=0.3, **kwargs):
+    def __init__(self, redshift, H0=None, Omega_m=None, *, cosmology=None, **kwargs):
         # Create the cosmology once for this node.
-        if not isinstance(H0, float) or not isinstance(Omega_m, float):
-            raise ValueError("H0 and Omega_m must be constants.")
-        self.cosmo = FlatLambdaCDM(H0=H0, Om0=Omega_m)
+        self.cosmo = _resolve_cosmology(cosmology, H0=H0, Omega_m=Omega_m)
 
         # Call the super class's constructor with the needed information.
         super().__init__(
@@ -364,10 +422,15 @@ class SNCoordGivenPhysicalSep(FunctionNode):
         The physical separation between host and SN in kpc.
     redshift : function or constant
         The function or constant providing the redshift value.
-    H0 : constant
-        The Hubble constant.
-    Omega_m : constant
-        The matter density Omega_m.
+    H0 : constant or None
+        The Hubble constant (in km/s/Mpc) of a flat LambdaCDM cosmology. Must not be
+        given together with cosmology. If neither is given, defaults to 73.0.
+    Omega_m : constant or None
+        The matter density Omega_m of a flat LambdaCDM cosmology. Must not be given
+        together with cosmology. If neither is given, defaults to 0.3.
+    cosmology : astropy.cosmology.Cosmology or None
+        The cosmology used to compute the angular diameter distance. If None, a
+        FlatLambdaCDM cosmology is built from H0 and Omega_m.
     pos_angle : parameter or None
         The position angle for the SN location relative to the host galaxy (in radians).
         If None, a random position angle is generated for each sample.
@@ -382,15 +445,14 @@ class SNCoordGivenPhysicalSep(FunctionNode):
         physical_sep_kpc,
         redshift,
         *,
-        H0=73.0,
-        Omega_m=0.3,
+        H0=None,
+        Omega_m=None,
+        cosmology=None,
         pos_angle=None,
         **kwargs,
     ):
         # Create the cosmology once for this node.
-        if not isinstance(H0, float) or not isinstance(Omega_m, float):  # pragma: no cover
-            raise ValueError("H0 and Omega_m must be constants.")
-        self.cosmo = FlatLambdaCDM(H0=H0, Om0=Omega_m)
+        self.cosmo = _resolve_cosmology(cosmology, H0=H0, Omega_m=Omega_m)
 
         # The _sn_coord function uses a position angle that we want to randomly
         # generate for each sample. If the user does not provide their own setter
