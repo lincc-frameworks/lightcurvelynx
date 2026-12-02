@@ -83,10 +83,11 @@ class _ParameterSource:
     allow_gradient : bool
         Allow gradients to be computed at this variable.
         Default: False
-    validators : list of ParameterValidators
-        A list of validator objects that check the validity of the parameter's value.
-        Predefined validators can be found in utils.parameter_validators.
-        Default: None
+    validators : list
+        A list of ParameterValidator objects for this parameter. These objects are used
+        to validate the values computed during sampling and can either raise an error or
+        issue a warning if the value is invalid.
+        Default: empty list.
     """
 
     # Class variables for the source enum.
@@ -96,14 +97,7 @@ class _ParameterSource:
     FUNCTION_NODE = 3
     COMPUTE_OUTPUT = 4
 
-    def __init__(
-        self,
-        parameter_name,
-        source_type=0,
-        node_name="",
-        description=None,
-        validators=None,
-    ):
+    def __init__(self, parameter_name, source_type=0, node_name="", description=None):
         self.parameter_name = parameter_name
         self.node_name = node_name
         self.source_type = source_type
@@ -111,7 +105,7 @@ class _ParameterSource:
         self.value = None
         self.dependency = None
         self.description = description
-        self.validators = validators
+        self.validators = []
 
     def help(self):
         """Display help information about this parameter."""
@@ -133,9 +127,16 @@ class _ParameterSource:
             print("    Source: Result of computation within this node")
 
         # Display information on the val
-        if self.validators is not None:
-            for validator in self.validators:
-                print(f"    Validator: {validator.error_message}")
+        for validator in self.validators:
+            print(f"    Validator: {validator.error_message}")
+
+    def add_validators(self, validators):
+        """Add one or more validators to this parameter."""
+        if validators is None:
+            return  # pragma: no cover
+        if not isinstance(validators, list):
+            validators = [validators]
+        self.validators.extend(validators)
 
     def set_from_parameter_source(self, source_info):
         """Set the parameter from another _ParameterSource. This effectively
@@ -483,9 +484,8 @@ class ParameterizedNode:
         value : any, optional
             The information to use to set the parameter. Can be a constant,
             function, ParameterizedNode, or self.
-        validators : list of ParameterValidators
-            A list of validator objects that check the validity of the parameter's value.
-            Predefined validators can be found in utils.parameter_validators.
+        validators : ParameterValidator or list of ParameterValidators
+            The validator object(s) to check the parameter.
             Default: None
         **kwargs : dict, optional
            All other keyword arguments, possibly including the parameter setters.
@@ -555,7 +555,7 @@ class ParameterizedNode:
         # Set any validators for this parameter if provided. These are called after the value
         # is set during the sampling stage.
         if validators is not None:
-            self.setters[name].validators = validators
+            self.setters[name].add_validators(validators)
 
     def set_allow_gradient(self, name, allow_gradient):
         """Turn on or off the ability to compute a gradient for this variable.
@@ -601,9 +601,8 @@ class ParameterizedNode:
             Default: None
         description : str, optional
             A brief description of the parameter.
-        validators : list of ParameterValidators
-            A list of validator objects that check the validity of the parameter's value.
-            Predefined validators can be found in utils.parameter_validators.
+        validators : ParameterValidator or list of ParameterValidators
+            The validator object(s) to check the parameter.
             Default: None
         **kwargs : dict, optional
            All other keyword arguments, possibly including the parameter setters.
@@ -764,11 +763,10 @@ class ParameterizedNode:
         # After **all** the parameters in this node have been set, we loop over them to check
         # validity. Depending on the validator's setting, this will either raise an error or
         # issue a warning if the parameter values are invalid.
-        for name, setter in self._parameter_setters.items():
+        for name, setter in self.setters.items():
             values = graph_state[self.node_string].get(name, None)
-            if setter.validators is not None:
-                for validator in setter.validators:
-                    validator(values, param_name=name)
+            for validator in setter.validators:
+                validator(values, param_name=f"{self.node_string}.{name}")
 
     def sample_parameters(self, given_args=None, num_samples=1, rng_info=None, sample_offset=0):
         """Sample the model's underlying parameters if they are provided by a function

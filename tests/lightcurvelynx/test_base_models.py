@@ -9,6 +9,7 @@ import pytest
 from lightcurvelynx.base_models import FunctionNode, ParameterizedNode, _ParameterSource
 from lightcurvelynx.graph_state import GraphState
 from lightcurvelynx.math_nodes.single_value_node import SingleVariableNode
+from lightcurvelynx.utils.parameter_validators import RangeValidator
 
 
 def _sampler_fun(**kwargs):
@@ -620,3 +621,55 @@ def test_function_node_jax():
     assert gradients["sum"]["value1"] == 1.0
     assert gradients["div"]["value1"] == 2.0
     assert gradients["div"]["value2"] == -16.0
+
+
+def test_node_with_parameter_validation(capsys):
+    """Test that a node with parameter validation raises errors for invalid parameters."""
+
+    class _NodeWithValidation(ParameterizedNode):
+        def __init__(self, value1, **kwargs):
+            super().__init__(**kwargs)
+            self.add_parameter("value1", value1, validators=RangeValidator(min_value=0.0), **kwargs)
+
+    # Sampling is fine in bounds.
+    node_a = _NodeWithValidation(5.0)
+    _ = node_a.sample_parameters()
+
+    # Sampling should raise an error if the value is out of bounds.
+    node_b = _NodeWithValidation(-1.0)
+    with pytest.raises(ValueError):
+        _ = node_b.sample_parameters()
+
+    # Check that the validator shows up in the parameter help text.
+    node_a.describe_params(["value1"])
+    captured = capsys.readouterr()
+    assert f"Values must be between {0.0} and {np.inf}" in captured.out
+
+    # We can create a node that uses a list of validators.
+    class _NodeWithMultipleValidation(ParameterizedNode):
+        def __init__(self, value1, **kwargs):
+            super().__init__(**kwargs)
+            self.add_parameter(
+                "value1",
+                value1,
+                validators=[
+                    RangeValidator(min_value=0.0, max_value=100.0),
+                    RangeValidator(min_value=10.0, max_value=110.0),
+                ],
+                **kwargs,
+            )
+
+    # Sampling should be fine within the range.
+    node_c = _NodeWithMultipleValidation(50.0)
+    _ = node_c.sample_parameters()
+
+    # Sampling should raise an error if the value is out of bounds of either validator.
+    node_d = _NodeWithMultipleValidation(105.0)
+    with pytest.raises(ValueError) as excinfo:
+        _ = node_d.sample_parameters()
+    assert "Values must be between 0.0 and 100.0" in str(excinfo.value)
+
+    node_e = _NodeWithMultipleValidation(5.0)
+    with pytest.raises(ValueError) as excinfo:
+        _ = node_e.sample_parameters()
+    assert "Values must be between 10.0 and 110.0" in str(excinfo.value)
