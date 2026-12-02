@@ -16,6 +16,7 @@ from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
+from lightcurvelynx.utils.parameter_validators import RangeValidator
 
 
 class MDwarfFlareModel(SEDModel):
@@ -132,11 +133,24 @@ class MDwarfFlareModel(SEDModel):
             balmer_jump_ratio = 2  # default
 
         self.add_parameter(
-            "star_temp", value=star_temp, description="The temperature of the star in Kelvins."
+            "star_temp",
+            value=star_temp,
+            validators=RangeValidator(min_value=0.0),  # Can't be negative
+            description="The temperature of the star in Kelvins.",
         )
 
-        self.add_parameter("star_radius", value=star_radius, description="The radius of the star in cm.")
-        self.add_parameter("flare_fwhm", value=flare_fwhm, description="The FWHM of the flare in days")
+        self.add_parameter(
+            "star_radius",
+            value=star_radius,
+            validators=RangeValidator(min_value=0.0),  # Can't be negative
+            description="The radius of the star in cm.",
+        )
+        self.add_parameter(
+            "flare_fwhm",
+            value=flare_fwhm,
+            validators=RangeValidator(min_value=1e-30),  # Can't be zero or negative
+            description="The FWHM of the flare in days",
+        )
         self.add_parameter(
             "flare_amplitude",
             value=flare_amplitude,
@@ -145,13 +159,17 @@ class MDwarfFlareModel(SEDModel):
         self.add_parameter(
             "balmer_jump_ratio",
             value=balmer_jump_ratio,
-            description="The ratio of the spectral intensity below the Balmer jump \
-            wavelength (3645Å) to above the Balmer jump (which is a blackbody at \
-            flare_temp)",
+            validators=RangeValidator(min_value=0.0),  # Can't be negative
+            description=(
+                "The ratio of the spectral intensity below the Balmer jump "
+                "wavelength (3645Å) to above the Balmer jump (which is a blackbody at "
+                "flare_temp)"
+            ),
         )
         self.add_parameter(
             "flare_temp",
             value=flare_temp,
+            validators=RangeValidator(min_value=0.0),  # Can't be negative
             description="The temperature of the cold part of the flare in kelvins.",
         )
         if not self.has_valid_param("distance"):
