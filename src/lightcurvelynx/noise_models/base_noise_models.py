@@ -34,6 +34,11 @@ class FluxNoiseModel(ABC):
         """List of column names that must be present in the ObsTable for this noise model to work."""
         return self._required_values
 
+    @property
+    def extra_output_columns(self):
+        """List of names of the extra per-observation columns returned by ``apply_noise_with_extras``."""
+        return []
+
     @abstractmethod
     def compute_flux_error(self, bandflux, **kwargs):
         """Compute the flux error for the given bandflux and observation parameters.
@@ -105,6 +110,31 @@ class FluxNoiseModel(ABC):
         # Generate the actual noisy bandflux measurements.
         noisy_bandflux = rng.normal(loc=bandflux, scale=flux_err)
         return noisy_bandflux, flux_err
+
+    def apply_noise_with_extras(self, bandflux, **kwargs):
+        """Apply noise to the input bandflux and also return any extra per-observation
+        outputs of the noise model (which are saved as additional light curve columns).
+
+        Parameters
+        ----------
+        bandflux : array_like of float
+            Source bandflux in energy units, e.g. nJy.
+        **kwargs
+            Additional parameters passed to ``apply_noise``, such as ``obs_table``,
+            ``indices``, and ``rng``.
+
+        Returns
+        -------
+        flux : numpy.ndarray
+            The updated flux measurements after applying noise.
+        flux_err : numpy.ndarray
+            The bandflux measurement error used for applying noise.
+        extras : dict
+            A dictionary mapping extra column names to per-observation arrays. Empty
+            for the base class.
+        """
+        flux, flux_err = self.apply_noise(bandflux, **kwargs)
+        return flux, flux_err, {}
 
     def check_compatibility(self, obs_table, fail_on_incompatible=False):
         """Check if the noise model is compatible with the given ObsTable.
