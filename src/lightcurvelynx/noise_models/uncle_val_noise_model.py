@@ -75,10 +75,10 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
     model then predicts a correction factor ``u`` from ``err``, the measured flux, and the
     observing conditions, such that the actual scatter is ``u * err``. Noise is applied as::
 
-        z ~ N(0, 1)
-        f0 = bandflux + err * z                  # flux measured with the base error
-        u, s = model(f0, err, observing conditions)
-        flux = bandflux + u * err * z + s * u * err
+        normal = rng.normal(loc=0.0, scale=1.0)        # a single draw shared by both steps
+        f0 = bandflux_perfect + err * normal             # flux measured with the base error
+        u, s = uncle_val_model(f0, err, observing conditions)
+        flux = bandflux_perfect + u * err * normal + s * u * err
         flux_err = u * err
 
     where ``s`` is an optional flux shift output by some uncle-val models (zero otherwise).
@@ -91,8 +91,8 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
 
     - ``x``: the noisy flux ``f0`` (nJy).
     - ``err``: the base flux error (nJy).
-    - ``psfFlux``: the science-image flux (nJy) from the ``psf_flux`` ObsTable column if present,
-      otherwise ``f0`` (i.e., no host contribution).
+    - ``psfFlux``: the PSF flux (nJy). This is ``f0`` (i.e., no host contribution) unless
+      mapped to an ObsTable column with ``input_col_map``.
     - ``expTime``: the ``exptime`` column (seconds).
     - ``seeing``: the ``seeing`` column (arcseconds FWHM).
     - ``skyBg``: the sky background (ADU per pixel) from the ``sky_bg_adu`` column, otherwise
@@ -339,8 +339,7 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
             return (filters == band).astype(float)
 
         if name == "psfFlux":
-            values = self._get_column("psf_flux", obs_table, indices)
-            return np.asarray(flux, dtype=float) if values is None else values
+            return np.asarray(flux, dtype=float)
 
         if name == "skyBg":
             values = self._get_column("sky_bg_adu", obs_table, indices)
@@ -508,11 +507,11 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
         err = np.broadcast_to(np.asarray(err, dtype=float), bandflux.shape)
 
         # Measure the flux with the uncorrected error, correct the error, and rescale the noise.
-        z = rng.standard_normal(size=bandflux.shape)
-        measured = bandflux + err * z
+        normal = rng.standard_normal(size=bandflux.shape)
+        measured = bandflux + err * normal
         u, s = self.compute_correction(measured, err, obs_table=obs_table, indices=indices)
         flux_err = u * err
-        noisy_bandflux = bandflux + flux_err * (z + s)
+        noisy_bandflux = bandflux + flux_err * (normal + s)
 
         extras = {"fluxerr_uncorrected": np.array(err)} if self.output_uncorrected_err else {}
         return noisy_bandflux, flux_err, extras
