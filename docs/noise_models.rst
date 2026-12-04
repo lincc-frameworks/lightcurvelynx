@@ -69,11 +69,13 @@ The ``UncleValCorrectedNoiseModel`` wraps another ``FluxNoiseModel`` and correct
 
 .. code-block:: python
 
-    z = rng.standard_normal(n)
-    measured = bandflux + err * z                 # flux measured with the base error
-    u = uncle_val_model(measured, err, observing conditions)
-    flux = bandflux + u * err * z
+    normal = rng.normal(loc=0.0, scale=1.0)        # a single draw shared by both steps
+    f0 = bandflux_perfect + err * normal             # flux measured with the base error
+    u, s = uncle_val_model(f0, err, observing conditions)
+    flux = bandflux_perfect + u * err * normal + s * u * err
     flux_err = u * err
+
+where ``s`` is an optional flux shift output by some uncle-val models (zero otherwise).
 
 By default the ``2026-07-08_DP2_Object_ForcedDiffSource`` model (trained on Rubin DP2 forced photometry on difference images) is downloaded and used. Any other uncle-val ONNX model can be used instead with ``model_path``. The model inputs are read from the ONNX file's metadata.
 
