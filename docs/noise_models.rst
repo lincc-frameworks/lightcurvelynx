@@ -60,3 +60,33 @@ Learned Noise Models
 --------------------------------------------------------------------------------
 
 Users can also train machine learning models to learn the noise characteristics of their observations and use these learned models as noise models in LightCurveLynx. The ``PZFlowNoiseModel`` provides one example of this approach, where a normalizing flow model is trained to learn the noise distribution from the data. The learned model can then be used to generate noise samples for new observations.
+
+
+UncleValCorrectedNoiseModel
+--------------------------------------------------------------------------------
+
+The ``UncleValCorrectedNoiseModel`` wraps another ``FluxNoiseModel`` and corrects its flux errors using an uncertainty-correction model trained with `uncle-val <https://github.com/lincc-frameworks/uncle-val>`_. The base noise model computes the (pipeline-like) flux error ``err``. The uncle-val model then predicts a factor ``u`` such that the actual scatter is ``u * err``:
+
+.. code-block:: python
+
+    normal = rng.normal(loc=0.0, scale=1.0)        # a single draw shared by both steps
+    f0 = bandflux_perfect + err * normal             # flux measured with the base error
+    u, s = uncle_val_model(f0, err, observing conditions)
+    flux = bandflux_perfect + u * err * normal + s * u * err
+    flux_err = u * err
+
+where ``s`` is an optional flux shift output by some uncle-val models (zero otherwise).
+
+By default the ``2026-07-08_DP2_Object_ForcedDiffSource`` model (trained on Rubin DP2 forced photometry on difference images) is downloaded and used. Any other uncle-val ONNX model can be used instead with ``model_path``. The model inputs are read from the ONNX file's metadata.
+
+.. code-block:: python
+
+    from lightcurvelynx.noise_models.base_noise_models import PoissonFluxNoiseModel
+    from lightcurvelynx.noise_models.uncle_val_noise_model import UncleValCorrectedNoiseModel
+
+    noise_model = UncleValCorrectedNoiseModel(PoissonFluxNoiseModel())
+    noise_model = UncleValCorrectedNoiseModel(PoissonFluxNoiseModel(), model_path="my_model.onnx")
+
+The model inputs are taken from the ``ObsTable`` (``filter``, ``exptime``, ``seeing``, and ``sky_bg_adu`` or ``sky_bg_e``). Inputs that are usually not available, such as the source ``extendedness`` and the detector position in the focal plane, fall back to defaults that can be changed with ``feature_defaults``. Use ``input_col_map`` to read an input from a differently named column. Set ``output_uncorrected_err=True`` to also save the uncorrected error as a ``fluxerr_uncorrected`` light curve column.
+
+This noise model requires the ``onnxruntime`` package.

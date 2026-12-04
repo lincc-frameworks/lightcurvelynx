@@ -53,6 +53,8 @@ dev = [
     "modeldag",
     "mosfit>=2.1",  # Used for physical models of transients
     "networkx",  # Used for graph visualization
+    "onnx",  # Used to build test models for the uncle-val noise model
+    "onnxruntime",  # Used by the uncle-val noise model
     "pre-commit", # Used to run checks before finalizing a git commit
     "pytest",
     "pytest-cov", # Used to report total code coverage
@@ -72,6 +74,7 @@ all = [
     "lsdb>=0.10.2",  # Used to read and write LSDB catalogs
     "mosfit>=2.1",  # Used for physical models of transients
     "networkx",  # Used for graph visualization
+    "onnxruntime",  # Used by the uncle-val noise model
     "pzflow>=4.0",
     "synphot",  # used for SED modeling tests
     "VBMicrolensing",  # used for microlensing tests
