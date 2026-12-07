@@ -190,8 +190,6 @@ class LFBOTModel(SEDModel):
             The minimum phase of the model (in days relative to t0) or None
             if the model does not have a defined minimum phase.
         """
-        if graph_state is not None:
-            self._update_sncosmo_model_parameters(graph_state)
         return 0
 
     @cite_function
