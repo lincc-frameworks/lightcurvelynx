@@ -173,6 +173,27 @@ class LFBOTModel(SEDModel):
             self.set_parameter("ra", value=sampler.ra)
             self.set_parameter("dec", value=sampler.dec)
 
+    def minphase(self, graph_state=None, **kwargs):
+        """Get the minimum phase of the model (in days relative to t0).
+
+        Parameters
+        ----------
+        graph_state : GraphState, optional
+            An object mapping graph parameters to their values. If provided, the sncosmo
+            model parameters will be updated based on this graph state before returning bounds.
+        **kwargs : dict
+            Additional keyword arguments, not used in this method.
+
+        Returns
+        -------
+        minphase : float or None
+            The minimum phase of the model (in days relative to t0) or None
+            if the model does not have a defined minimum phase.
+        """
+        if graph_state is not None:
+            self._update_sncosmo_model_parameters(graph_state)
+        return 0
+
     @cite_function
     def _lum_acc(self, t, state):
         """
