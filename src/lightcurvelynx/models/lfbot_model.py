@@ -187,8 +187,8 @@ class LFBOTModel(SEDModel):
         Returns
         -------
         minphase : float or None
-            The minimum phase of the model (in days relative to t0) or None
-            if the model does not have a defined minimum phase.
+            The minimum phase of the model (in days relative to t0). Always
+            0.0 for this model.
         """
         return 0
 
