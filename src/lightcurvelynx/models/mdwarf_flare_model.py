@@ -272,6 +272,9 @@ class MDwarfFlareModel(SEDModel):
             the convolution of a Gaussian and double exponential
             and can be parameterized by three parameters: center time (tpeak), FWHM, and ampitude
         """
+        if flare_fwhm is None or flare_fwhm <= 0.0 or np.isnan(flare_fwhm):
+            raise ValueError(f"Invalid flare FWHM: {flare_fwhm}.")  # pragma: no cover
+
         # Shift and scale the times relative to tpeak and clip, so we avoid numerical issues
         # with extreme values
         t_new = (time - tpeak) / flare_fwhm
@@ -378,7 +381,10 @@ class MDwarfFlareModel(SEDModel):
         params = self.get_local_params(graph_state)  # has everything that was instantiated
 
         # adding the units for radius
-        constants = np.pi * params["star_radius"] ** 2 * u.sr * (u.cm**2)
+        star_radius = params["star_radius"]
+        if star_radius is None or star_radius <= 0.0 or np.isnan(star_radius):
+            raise ValueError(f"Invalid star radius: {star_radius}.")  # pragma: no cover
+        constants = np.pi * star_radius**2 * u.sr * (u.cm**2)
 
         # Compute the shape of the flare we are going to apply.
         norm_shape = self._flare_model(times, params["t0"], params["flare_fwhm"])
@@ -415,6 +421,8 @@ class MDwarfFlareModel(SEDModel):
 
         total_no_distance = q_no_distance[None, :] + flux_flare_no_distance  # erg/s/AA, no D yet
         distance = params["distance"]
+        if distance is None or distance < 0.0 or np.isnan(distance):
+            raise ValueError(f"Invalid distance: {distance}.")  # pragma: no cover
         if not isinstance(distance, u.Quantity):
             distance = distance * u.parsec
 

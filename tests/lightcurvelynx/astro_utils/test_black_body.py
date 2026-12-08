@@ -29,6 +29,23 @@ def test_eval_blackbody(temp):
     assert np.allclose(sed_custom, sed_astropy.value, rtol=1e-6)
 
 
+def test_eval_blackbody_zero_temp():
+    """Test that eval_blackbody function returns 0.0 for all wavelenths at zero temperature."""
+    waves = np.linspace(1000, 10000, 101)
+
+    # Compute our custom implementation of the SED.
+    sed_custom = eval_blackbody_aa_k(0.0, waves)
+    assert np.allclose(sed_custom, 0.0, rtol=1e-6)
+
+
+def test_eval_blackbody_invalid_inputs():
+    """Test that eval_blackbody_aa_k raises errors for invalid inputs."""
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(-100, np.array([1000]))
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(5000, np.array([-1000]))
+
+
 def test_bolometric_luminosity():
     """Test that integral of black-body luminosity density is equal to the bolomertric luminosity"""
     speed_of_light = const.c.cgs.value

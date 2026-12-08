@@ -203,7 +203,7 @@ class RedbackWrapperModel(SEDModel, CiteClass):
         self._cached_data = {}
 
         # Save the bounds in wavelength and time.
-        if len(wave_bounds) != 2:
+        if len(wave_bounds) != 2:  # pragma: no cover
             raise ValueError("wave_bounds should be a tuple of (min_wave, max_wave).")
         self._min_wave = wave_bounds[0]
         self._max_wave = wave_bounds[1]
@@ -219,7 +219,7 @@ class RedbackWrapperModel(SEDModel, CiteClass):
                     "model is valid. These bounds are in days relative to t0. For example, many models "
                     "can use phase_bounds=(1e-3, None)."
                 )
-        if len(phase_bounds) != 2:
+        if len(phase_bounds) != 2:  # pragma: no cover
             raise ValueError("phase_bounds should be a tuple of (min_phase, max_phase).")
         self._min_phase = phase_bounds[0]
         self._max_phase = phase_bounds[1]
@@ -364,7 +364,10 @@ class RedbackWrapperModel(SEDModel, CiteClass):
                 "Original error message: " + str(err)
             ) from err
 
-        # Save the computed RedbackTimeSeriesSource and the bounds.
+        # Save the computed RedbackTimeSeriesSource and the bounds. Note that redback returns a
+        # RedbackTimeSeriesSource object which contains the SED information over a given range of
+        # times and wavelengths. The time range is independent of the sample points used above,
+        # so we can reuse the cached object for subsequent computations without needing to regenerate it.
         self._cached_data["minwave"] = rb_result.minwave()
         self._cached_data["maxwave"] = rb_result.maxwave()
         self._cached_data["minphase"] = rb_result.minphase()
@@ -395,9 +398,10 @@ class RedbackWrapperModel(SEDModel, CiteClass):
         flux_density : numpy.ndarray
             A length T x N matrix of SED values (in nJy).
         """
-        # Do any precomputation that is needed to set the bounds. This generates
-        # cached data that will be used in the compute_sed method to avoid redundant
-        # computation.
+        # Do any precomputation that is needed to set the bounds. This generates cached data that
+        # will be used in the compute_sed method to avoid redundant computation. Note that this
+        # is not a full caching in that we always recompute for each call of
+        # compute_sed_with_extrapolation.
         self._do_bounds_precomputation(times, wavelengths, graph_state, **kwargs)
 
         # Call the superclass method to do the extrapolation. This will call compute_sed,
@@ -428,19 +432,24 @@ class RedbackWrapperModel(SEDModel, CiteClass):
         flux_density : numpy.ndarray
             A length T x N matrix of SED values (in nJy).
         """
+        # Check that we have the cached SED and throw an error if it is not available.
+        # This ensures that compute_sed is only used in the context of a precomputed SED,
+        # which is necessary for the extrapolation to work correctly.
         if self._cached_data.get("last_sed") is None:
-            # If we have not computed the result object for the current parameters, do so now.
-            self._do_bounds_precomputation(times, wavelengths, graph_state, **kwargs)
-            created_cache = True
-        else:
-            created_cache = False
+            raise RuntimeError(
+                "For this model compute_sed cannot be called directly. It must be called "
+                "via compute_sed_with_extrapolation."
+            )
 
-        # Load the RedbackTimeSeriesSource we need for this computation.
+        # Load the RedbackTimeSeriesSource we need for this computation. This object contains the SED
+        # information over a predefined time and wavelength range (regardless of the times used to
+        # create it).
         rb_result = self._cached_data["last_sed"]
 
         # Compute the shifted times. Note these might be different from the times used in
-        # precomputation because of the applied phase bounds.
-        # times used for precomputation.
+        # precomputation because of the applied phase bounds. Since we enforce that compute_sed
+        # is only called via compute_sed_with_extrapolation, we do not need to check the phase
+        # bounds here.
         params = self.get_local_params(graph_state)
         t0 = params.get("t0", 0.0)
         if t0 is None:
@@ -457,9 +466,5 @@ class RedbackWrapperModel(SEDModel, CiteClass):
             flam_unit=self._FLAM_UNIT,
             fnu_unit=uu.nJy,
         )
-
-        # Clear the cached data values if we created them locally.
-        if created_cache:
-            self._cached_data.clear()
 
         return model_fnu
