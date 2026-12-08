@@ -66,10 +66,9 @@ with the corresponding RA and dec.
 Can I Use a Random Seed to Get Reproducible Results?
 -------------------------------------------------------------------------------
 
-Yes. LightCurveLynx allows the user to control randomness by passing in a predefined
-random number generator via the ``rng`` parameter in the ``simulate_lightcurves()`` function.
-If the user provides a random number generator with a fixed seed, then the results of the
-simulation will be reproducible.
+Yes. LightCurveLynx allows the user to control randomness by passing in a predefined random number generator via the ``rng`` parameter in the ``simulate_lightcurves()`` function. If the user provides a random number generator with a fixed seed, then the results of the simulation will be reproducible.
+
+The one exception to this rule is the ``UUIDNode``, which is designed to generate a unique identifier for each sample.
 
 
 Can I Use a Random Seed with Parallelization?
@@ -156,3 +155,9 @@ Why does my light curve have multiple points at the same time?
 --------------------------------------------------------------------------------
 
 While this can legitimately happen if multiple surveys have the exact same MJD for an observation, it is more likely to be an artifact of per-CCD-level information. If the survey data is provided at the CCD level (such as with Rubin's DP1 CCD visit table) **and** no detector footprint is set, the code will estimate a circular footprint for each CCD. Points that lie near the edge of one CCD may also be picked up by another CCD. This can often be solved by setting the detector footprint for each CCD. See the :doc:`CCD-level ObsTables notebook <notebooks/ccd_obstables>` for more information.
+
+
+Is it possible to assign each model instance a UUID?
+--------------------------------------------------------------------------------
+
+Yes. You can add a UUID to each model instance by using the ``UUIDNode`` as a parameter in your model. This allows you to track a specific parameter state through significant post-processing. For an example, see the :doc:`Debugging Notebook <notebooks/debugging>`.
