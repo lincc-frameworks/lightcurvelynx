@@ -430,6 +430,14 @@ def test_table_sampler_fail():
     with pytest.raises(ValueError):
         _ = TableSampler({"a": [], "b": []})
 
+    # We fail if we provide both weights and set in_order=True.
+    with pytest.raises(ValueError):
+        _ = TableSampler(
+            {"a": [1.0, 1.0], "b": [2.0, 2.0]},
+            in_order=True,
+            weights=[0.5, 0.5],
+        )
+
 
 def test_table_sampler_offset():
     """Test that we can retrieve numbers from a TableSampler with an offset."""
@@ -507,3 +515,56 @@ def test_table_sampler_randomized():
     state3 = table_node3.sample_parameters(num_samples=2000, rng_info=rng3)
     assert not np.allclose(state["node"]["A"], state3["node"]["A"])
     assert not np.allclose(state["node"]["B"], state3["node"]["B"])
+
+
+def test_table_sampler_weighted_randomized():
+    """Test that we can retrieve numbers from a TableSampler."""
+    raw_data_dict = {
+        "A": [1, 3, 5],
+        "B": [2, 4, 6],
+    }
+    weights = [0.2, 0.7, 0.1]
+
+    # Create the table sampler from the data.
+    table_node = TableSampler(raw_data_dict, node_label="node", weights=weights)
+    rng = np.random.default_rng(100)
+    state = table_node.sample_parameters(num_samples=10_000, rng_info=rng)
+
+    # Check that we have sampled the values according to their weights.
+    a_vals = state["node"]["A"]
+    b_vals = state["node"]["B"]
+    row_inds = state["node"]["selected_table_index"]
+    assert len(a_vals) == 10_000
+    assert np.count_nonzero(row_inds == 0) > 1500
+    assert np.count_nonzero(row_inds == 0) < 2500
+    assert np.count_nonzero(row_inds == 1) > 6500
+    assert np.count_nonzero(row_inds == 1) < 7500
+    assert np.count_nonzero(row_inds == 2) > 500
+    assert np.count_nonzero(row_inds == 2) < 1500
+
+    # Check that the rows match the values in the table.
+    assert np.all((a_vals == 1) | (a_vals == 3) | (a_vals == 5))
+    assert np.array_equal((row_inds == 0), (a_vals == 1))
+    assert np.array_equal((row_inds == 1), (a_vals == 3))
+    assert np.array_equal((row_inds == 2), (a_vals == 5))
+    assert np.array_equal((row_inds == 0), (b_vals == 2))
+    assert np.array_equal((row_inds == 1), (b_vals == 4))
+    assert np.array_equal((row_inds == 2), (b_vals == 6))
+
+    # If we reuse the same seed, we should get the same samples.
+    rng_reuse = np.random.default_rng(100)
+    table_node_reuse = TableSampler(raw_data_dict, node_label="node", weights=weights)
+    state_reuse = table_node_reuse.sample_parameters(num_samples=10_000, rng_info=rng_reuse)
+    assert np.allclose(state["node"]["A"], state_reuse["node"]["A"])
+    assert np.allclose(state["node"]["B"], state_reuse["node"]["B"])
+
+    # If we use a different seed, we should get different samples.
+    rng_diff = np.random.default_rng(101)
+    table_node_diff = TableSampler(raw_data_dict, node_label="node", weights=weights)
+    state_diff = table_node_diff.sample_parameters(num_samples=10_000, rng_info=rng_diff)
+    assert not np.allclose(state["node"]["A"], state_diff["node"]["A"])
+    assert not np.allclose(state["node"]["B"], state_diff["node"]["B"])
+
+    # We fail if we provide weights of the wrong size.
+    with pytest.raises(ValueError):
+        TableSampler(raw_data_dict, node_label="node", weights=[0.5, 0.5])
