@@ -410,7 +410,7 @@ class DistModFromRedshift(FunctionNode):
 
 
 class SNCoordGivenPhysicalSep(FunctionNode):
-    """A class for gernerating SN Coordinates given host coordinates and physical separations.
+    """A class for generating SN Coordinates given host coordinates and physical separations.
 
     Parameters
     ----------
