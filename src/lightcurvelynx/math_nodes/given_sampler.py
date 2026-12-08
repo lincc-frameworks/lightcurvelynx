@@ -306,6 +306,9 @@ class TableSampler(FunctionNode):
     in_order : bool
         Return the given data in order of the rows (True). If False, performs
         random sampling with replacement. Default: False
+    weights : array-like, optional
+        The weights for random sampling. Must be the same length as the number of rows in `data`.
+        Ignored if `in_order` is True.
 
     Attributes
     ----------
@@ -320,7 +323,7 @@ class TableSampler(FunctionNode):
         The total number of items from which to draw the data.
     """
 
-    def __init__(self, data, in_order=False, **kwargs):
+    def __init__(self, data, in_order=False, *, weights=None, **kwargs):
         self.in_order = in_order
         self._last_start_index = -1
 
@@ -344,13 +347,17 @@ class TableSampler(FunctionNode):
         # Initialize the FunctionNode with each column as an output.
         super().__init__(self._non_func, outputs=self.data.colnames, **kwargs)
 
-        # If we are using random sampling, add a random index generator.
+        # If we are using random sampling, add a random index generator. Use a
+        # GivenValueSampler to generate the indices of the rows to sample with
+        # (optional) weights.
         if not self.in_order:
             self.add_parameter(
                 "selected_table_index",
-                NumpyRandomFunc("integers", low=0, high=self._num_values),
+                GivenValueSampler(self._num_values, weights=weights),
                 "The index of the selected row in the table.",
             )
+        elif weights is not None:
+            raise ValueError("Weights are not supported for in-order sampling.")
 
     def __len__(self):
         """Return the number of items in the table."""
