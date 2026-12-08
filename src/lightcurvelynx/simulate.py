@@ -410,6 +410,15 @@ def _simulate_lightcurves_batch(simulation_info):
     if simulation_info.save_full_filter_names:
         results_builder.add_per_observation_column("full_filter_name", dtype=str)
 
+    # Add any extra per-observation outputs of the noise models (e.g. uncorrected flux errors).
+    # Surveys whose noise model does not produce a column are filled with NaN.
+    noise_extra_col_names = []
+    for info in simulation_info.survey_info:
+        for col in getattr(info.noise_model, "extra_output_columns", []):
+            if col not in noise_extra_col_names:
+                noise_extra_col_names.append(col)
+                results_builder.add_per_observation_column(col, dtype=float)
+
     # Determine which of the of the simulated positions match the pointings from each
     # ObsTable. We warn if any of the time windows fall completely outside the surveys.
     first_start = np.min([np.min(obstable[i]["time"]) for i in range(num_surveys)])
@@ -497,6 +506,8 @@ def _simulate_lightcurves_batch(simulation_info):
                         col: obstable[survey_idx].get_value_per_row(col, indices=obs_index, default=None)[0]
                         for col in obstable_save_cols
                     }
+                    for col in noise_extra_col_names:
+                        extra_cols[col] = np.nan
                     results_builder.add_spectra_observations(
                         mjd=obs_time,
                         waves=passbands[survey_idx].bin_centers,
@@ -519,11 +530,12 @@ def _simulate_lightcurves_batch(simulation_info):
 
                 # Simulate bandflux noise.
                 noise_model = simulation_info.survey_info[survey_idx].noise_model
+                noise_extra_cols = {}
                 if noise_model is None:
                     bandfluxes = np.copy(bandfluxes_perfect)
                     bandfluxes_error = np.zeros_like(bandfluxes_perfect)
                 else:
-                    bandfluxes, bandfluxes_error = noise_model.apply_noise(
+                    bandfluxes, bandfluxes_error, noise_extra_cols = noise_model.apply_noise_with_extras(
                         bandfluxes_perfect,
                         obs_table=obstable[survey_idx],
                         indices=obs_index,
@@ -550,6 +562,10 @@ def _simulate_lightcurves_batch(simulation_info):
                         pb_obj = passbands[survey_idx][filter_name]
                         full_filter_names[obs_filters == filter_name] = pb_obj.full_name
                     extra_cols["full_filter_name"] = full_filter_names.tolist()
+
+                # Add any extra per-observation outputs of the noise model (e.g. uncorrected errors).
+                for col in noise_extra_col_names:
+                    extra_cols[col] = noise_extra_cols.get(col, np.full(nobs, np.nan))
 
                 # Save the values for this set of observations, including any extra columns.
                 results_builder.add_light_curve_observations(
