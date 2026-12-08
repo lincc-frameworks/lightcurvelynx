@@ -121,4 +121,6 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **UniformRADEC** - A sampler that draws uniform samples in right ascension and declination. See also :doc:`Sampling Positions Notebook <notebooks/sampling_positions>`.
 
+**UUID** - A Universally Unique IDentifier for a model instance. This can be added as a parameter using the ``UUIDNode`` to allow users to track a specific parameter state through significant post-processing. See also :doc:`Debugging Notebook <notebooks/debugging>`.
+
 **Wavelength** - Photon wavelength, in angstroms.

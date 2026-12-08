@@ -3,7 +3,7 @@ import numpy as np
 import scipy.integrate as integrate
 from astropy.coordinates import SkyCoord
 from astropy.cosmology import Cosmology, FlatLambdaCDM
-from citation_compass import cite_function
+from citation_compass import cite_function, cite_inline, cite_object
 from scipy.stats import norm
 from scipy.stats.sampling import NumericalInversePolynomial
 
@@ -49,12 +49,21 @@ def _resolve_cosmology(cosmology=None, H0=None, Omega_m=None):
             raise TypeError(
                 f"cosmology must be an astropy.cosmology.Cosmology object. Got {type(cosmology)}."
             )
+
+        # Cite this specific cosmology object.
+        cite_object(cosmology)
         return cosmology
 
+    # If no cosmology object is given, build one from H0 and Omega_m.
     H0 = _DEFAULT_H0 if H0 is None else H0
     Omega_m = _DEFAULT_OMEGA_M if Omega_m is None else Omega_m
     if not isinstance(H0, int | float) or not isinstance(Omega_m, int | float):
         raise ValueError("H0 and Omega_m must be constants.")
+
+    # Cite the use of AstroPy's FlatLambdaCDM for the cosmology construction.
+    # It does not include a references section in the docstring, so we add a basic one.
+    cite_inline("FlatLambdaCDM", "AstroPy's built-in FlatLambdaCDM cosmology class.")
+
     return FlatLambdaCDM(H0=H0, Om0=Omega_m)
 
 

@@ -43,6 +43,7 @@ def test_create_single_sample_graph_state():
 
     # We can access a list of all the parameter names.
     assert state.get_all_params_names() == ["a.v1", "a.v2", "b.v1"]
+    assert state.get_all_params_names(skip_internal=True) == ["a.v1", "a.v2", "b.v1"]
 
     # We can create a human readable string representation of the GraphState.
     debug_str = str(state)
@@ -109,6 +110,43 @@ def test_create_single_sample_graph_state():
         _ = state.extract_single_sample(-1)
     with pytest.raises(ValueError):
         _ = state.extract_single_sample(5)
+
+
+def test_create_single_sample_graph_state_internal():
+    """Test that we can create and access a sample GraphState with internal data."""
+    state = GraphState(num_samples=2)
+    state.set("a", "v1", [1.0, 2.0])
+    state.set("a", "v2", [2.0, 3.0])
+    state.set("b", "v1", [3.0, 4.0])
+    state.set("b", "_v2", [5.0, 6.0])
+    state.set("_meta", "info", [42, 43])
+
+    # All parameters are recorded.
+    assert len(state) == 5
+    assert np.array_equal(
+        state.get_all_params_names(skip_internal=True),
+        ["a.v1", "a.v2", "b.v1"],
+    )
+    assert np.array_equal(
+        state.get_all_params_names(skip_internal=False),
+        ["a.v1", "a.v2", "b.v1", "b._v2", "_meta.info"],
+    )
+
+    # We can access internal and regular node states.
+    assert np.array_equal(state["a"]["v1"], [1.0, 2.0])
+    assert np.array_equal(state["a"]["v2"], [2.0, 3.0])
+    assert np.array_equal(state["b"]["v1"], [3.0, 4.0])
+    assert np.array_equal(state["b"]["_v2"], [5.0, 6.0])
+    assert np.array_equal(state["_meta"]["info"], [42, 43])
+
+    # The representations are different.
+    visible_string = str(state)
+    assert visible_string == "a:\n    v1: [1. 2.]\n    v2: [2. 3.]\nb:\n    v1: [3. 4.]"
+    full_str = repr(state)
+    assert full_str == (
+        "a:\n    v1: [1. 2.]\n    v2: [2. 3.]\nb:\n    v1: [3. 4.]\n"
+        "    _v2: [5. 6.]\n_meta:\n    info: [42 43]"
+    )
 
 
 def test_create_graph_state_offset():

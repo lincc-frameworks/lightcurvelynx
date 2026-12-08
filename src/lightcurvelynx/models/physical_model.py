@@ -13,6 +13,7 @@ import warnings
 from abc import ABC
 
 import numpy as np
+from citation_compass import cite_object
 
 from lightcurvelynx.astro_utils.passbands import Passband, PassbandGroup
 from lightcurvelynx.astro_utils.redshift import RedshiftDistFunc, obs_to_rest_times_waves, rest_to_obs_flux
@@ -94,6 +95,8 @@ class BasePhysicalModel(ParameterizedNode, ABC):
             )
         elif redshift is not None and kwargs.get("cosmology") is not None:
             cosmology = kwargs.pop("cosmology")
+            cite_object(cosmology)  # If provided a cosmology, add its citation
+
             self._redshift_func = RedshiftDistFunc(redshift=self.redshift, cosmology=cosmology)
             self.add_parameter(
                 "distance",
