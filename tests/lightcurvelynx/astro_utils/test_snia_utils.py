@@ -3,6 +3,7 @@ import numpy as np
 import pytest
 from astropy.coordinates import SkyCoord
 from astropy.cosmology import FlatLambdaCDM, Flatw0waCDM, w0waCDM
+from citation_compass import CitationContext
 from scipy.stats import norm
 
 from lightcurvelynx.astro_utils.snia_utils import (
@@ -10,8 +11,32 @@ from lightcurvelynx.astro_utils.snia_utils import (
     HostmassX1Distr,
     HostmassX1Func,
     SNCoordGivenPhysicalSep,
+    _resolve_cosmology,
 )
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
+
+
+def test_resolve_cosmology():
+    """Test the _resolve_cosmology function including that it adds the appropriate
+    citation for our citation tracking.
+    """
+    # Test with just H0 and Omega_m. We expect a FlatLambdaCDM cosmology to be
+    # created with the specified H0 and Omega_m values. It should also be
+    # added to the citations.
+    with CitationContext("context1") as cc1:
+        resolved = _resolve_cosmology(H0=73, Omega_m=0.3)
+        assert isinstance(resolved, FlatLambdaCDM)
+        assert resolved.H0.value == 73
+        assert resolved.Om0 == 0.3
+        assert "FlatLambdaCDM" in cc1.get_citations()[0]
+
+    # Test with a full cosmology object. We expect it to be returned as-is and
+    # have the appropriate citation added.
+    given_cosmo = Flatw0waCDM(H0=70.0, Om0=0.3, w0=-0.9, wa=-0.5)
+    with CitationContext("context2") as cc2:
+        resolved = _resolve_cosmology(cosmology=given_cosmo)
+        assert resolved == given_cosmo
+        assert "Flatw0waCDM" in cc2.get_citations()[0]
 
 
 def test_hostmass_x1_distr():

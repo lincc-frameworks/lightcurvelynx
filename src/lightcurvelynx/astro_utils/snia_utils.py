@@ -3,7 +3,7 @@ import numpy as np
 import scipy.integrate as integrate
 from astropy.coordinates import SkyCoord
 from astropy.cosmology import Cosmology, FlatLambdaCDM
-from citation_compass import cite_function
+from citation_compass import cite_function, cite_object
 from scipy.stats import norm
 from scipy.stats.sampling import NumericalInversePolynomial
 
@@ -49,13 +49,16 @@ def _resolve_cosmology(cosmology=None, H0=None, Omega_m=None):
             raise TypeError(
                 f"cosmology must be an astropy.cosmology.Cosmology object. Got {type(cosmology)}."
             )
-        return cosmology
+    else:
+        H0 = _DEFAULT_H0 if H0 is None else H0
+        Omega_m = _DEFAULT_OMEGA_M if Omega_m is None else Omega_m
+        if not isinstance(H0, int | float) or not isinstance(Omega_m, int | float):
+            raise ValueError("H0 and Omega_m must be constants.")
+        cosmology = FlatLambdaCDM(H0=H0, Om0=Omega_m)
 
-    H0 = _DEFAULT_H0 if H0 is None else H0
-    Omega_m = _DEFAULT_OMEGA_M if Omega_m is None else Omega_m
-    if not isinstance(H0, int | float) or not isinstance(Omega_m, int | float):
-        raise ValueError("H0 and Omega_m must be constants.")
-    return FlatLambdaCDM(H0=H0, Om0=Omega_m)
+    # Add a citation for the cosmology object and return it.
+    cite_object(cosmology)
+    return cosmology
 
 
 @cite_function
