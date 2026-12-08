@@ -36,6 +36,9 @@ class GraphState:
     variables in the graph. Each entry is indexed by a combination of node's (unique) name and
     variable's name.  This allows nodes to have parameters with the same name, such as ra and dec.
 
+    Nodes or variables with a leading underscore are considered internal and are typically used
+    for metadata or bookkeeping purposes.
+
     Attributes
     ----------
     states : dict
@@ -119,6 +122,25 @@ class GraphState:
             return False
 
     def __str__(self):
+        """For the user-friendly string representation of the GraphState,
+        we skip node names and parameters with a leading underscore."""
+        str_lines = []
+        for node_name, node_vars in self.states.items():
+            # Skip nodes with a leading underscore.
+            if node_name.startswith("_"):
+                continue
+            str_lines.append(f"{node_name}:")
+
+            for var_name, value in node_vars.items():
+                # Skip parameters with a leading underscore.
+                if var_name.startswith("_"):
+                    continue
+                str_lines.append(f"    {var_name}: {value}")
+        return "\n".join(str_lines)
+
+    def __repr__(self):
+        """For the unambiguous string representation of the GraphState,
+        include all nodes and parameters, even those with leading underscores."""
         str_lines = []
         for node_name, node_vars in self.states.items():
             str_lines.append(f"{node_name}:")
@@ -408,8 +430,14 @@ class GraphState:
             result.set(node_name, param_name, values, force_copy=False, fixed=False)
         return result
 
-    def get_all_params_names(self):
+    def get_all_params_names(self, *, skip_internal=False):
         """Get the full name of all the parameters.
+
+        Parameters
+        ----------
+        skip_internal : bool, optional
+            If True, skip parameters that are considered internal (those with leading underscores).
+            Default: False
 
         Returns
         -------
@@ -419,6 +447,8 @@ class GraphState:
         names = []
         for node_name, params in self.states.items():
             for param_name in params:
+                if skip_internal and (param_name.startswith("_") or node_name.startswith("_")):
+                    continue
                 names.append(self.extended_param_name(node_name, param_name))
         return names
 
