@@ -2,7 +2,7 @@ import astropy.units as u
 import numpy as np
 import pytest
 from astropy.coordinates import SkyCoord
-from astropy.cosmology import FlatLambdaCDM
+from astropy.cosmology import FlatLambdaCDM, Flatw0waCDM, w0waCDM
 from scipy.stats import norm
 
 from lightcurvelynx.astro_utils.snia_utils import (
@@ -119,6 +119,47 @@ def test_dist_mod_from_redshift():
     with pytest.raises(ValueError):
         DistModFromRedshift(redshift=0.3, H0=73.0, Omega_m=rand_node)
 
+    # The defaults are H0=73.0 and Omega_m=0.3.
+    node = DistModFromRedshift(redshift=0.5)
+    state = node.sample_parameters(num_samples=1)
+    assert node.get_param(state, "function_node_result") == pytest.approx(expected[3])
+
+
+def test_dist_mod_from_redshift_cosmology():
+    """Test the computation of dist_mod from the redshift with a given astropy cosmology."""
+    redshifts = np.array([0.01, 0.1, 0.5, 1.0])
+
+    for cosmo in [
+        Flatw0waCDM(H0=70.0, Om0=0.3, w0=-0.9, wa=-0.5),
+        w0waCDM(H0=67.0, Om0=0.3, Ode0=0.65, w0=-1.1, wa=0.3),
+    ]:
+        node = DistModFromRedshift(redshift=redshifts, cosmology=cosmo)
+        state = node.sample_parameters(num_samples=1)
+        assert np.allclose(node.get_param(state, "function_node_result"), cosmo.distmod(redshifts).value)
+
+    # The distance moduli differ from those of the default flat LambdaCDM cosmology.
+    lcdm_node = DistModFromRedshift(redshift=1.0, H0=70.0, Omega_m=0.3)
+    w0wa_node = DistModFromRedshift(redshift=1.0, cosmology=Flatw0waCDM(H0=70.0, Om0=0.3, w0=-0.7, wa=-1.0))
+    lcdm_mu = lcdm_node.get_param(lcdm_node.sample_parameters(), "function_node_result")
+    w0wa_mu = w0wa_node.get_param(w0wa_node.sample_parameters(), "function_node_result")
+    assert abs(lcdm_mu - w0wa_mu) > 0.01
+
+    # A Flatw0waCDM cosmology with w0=-1 and wa=0 matches the flat LambdaCDM cosmology.
+    w0wa_lcdm_node = DistModFromRedshift(redshift=1.0, cosmology=Flatw0waCDM(H0=70.0, Om0=0.3))
+    w0wa_lcdm_mu = w0wa_lcdm_node.get_param(w0wa_lcdm_node.sample_parameters(), "function_node_result")
+    assert w0wa_lcdm_mu == pytest.approx(lcdm_mu)
+
+    # We cannot give both a cosmology and H0 or Omega_m.
+    cosmo = Flatw0waCDM(H0=70.0, Om0=0.3)
+    with pytest.raises(ValueError):
+        DistModFromRedshift(redshift=0.3, H0=70.0, cosmology=cosmo)
+    with pytest.raises(ValueError):
+        DistModFromRedshift(redshift=0.3, Omega_m=0.3, cosmology=cosmo)
+
+    # The cosmology must be an astropy cosmology object.
+    with pytest.raises(TypeError):
+        DistModFromRedshift(redshift=0.3, cosmology="Planck18")
+
 
 def test_sn_coord_given_physical_separation():
     """Test correct sn coor is returned."""
@@ -149,6 +190,26 @@ def test_sn_coord_given_physical_separation():
     calculated_physical_sep = sep.to(u.rad).value * DA
 
     assert np.isclose(calculated_physical_sep, physical_sep_kpc)
+
+
+def test_sn_coord_given_physical_separation_cosmology():
+    """Test correct sn coord is returned when given an astropy cosmology."""
+    physical_sep_kpc = 1.0
+    redshift = 0.5
+    cosmo = Flatw0waCDM(H0=70.0, Om0=0.3, w0=-0.9, wa=-0.5)
+
+    sncoord = SNCoordGivenPhysicalSep(
+        0.0, 0.0, physical_sep_kpc, redshift, cosmology=cosmo, node_label="sncoord_cosmo"
+    )
+    state = sncoord.sample_parameters()
+    host = SkyCoord(0.0 * u.deg, 0.0 * u.deg)
+    sn = SkyCoord(state["sncoord_cosmo.ra"] * u.deg, state["sncoord_cosmo.dec"] * u.deg)
+
+    DA = cosmo.angular_diameter_distance(redshift).to(u.kpc).value
+    assert np.isclose(host.separation(sn).to(u.rad).value * DA, physical_sep_kpc)
+
+    with pytest.raises(ValueError):
+        SNCoordGivenPhysicalSep(0.0, 0.0, 1.0, 0.5, H0=70.0, cosmology=cosmo)
 
 
 def test_sn_coord_given_physical_separation_fixed():
