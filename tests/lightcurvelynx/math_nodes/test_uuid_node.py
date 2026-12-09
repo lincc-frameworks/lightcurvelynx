@@ -16,3 +16,8 @@ def test_uuid_node():
     state1 = uuid_node.sample_parameters(num_samples=5, rng_info=np.random.default_rng(5))
     state2 = uuid_node.sample_parameters(num_samples=5, rng_info=np.random.default_rng(5))
     assert not any(val in state1["uuid"]["uuid"] for val in state2["uuid"]["uuid"])
+
+    # We can also generate a single value as a string (instead of an array of strings).
+    state_single = uuid_node.sample_parameters(num_samples=1)
+    assert state_single.num_samples == 1
+    assert isinstance(state_single["uuid"]["uuid"], str)
