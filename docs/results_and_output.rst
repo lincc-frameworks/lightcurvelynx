@@ -15,7 +15,7 @@ You can access these columns in the results as you would with a normal Pandas Da
     print(f"The first object's location: ({results['ra'].iloc[0]}, {results['dec'].iloc[0]})")
 
 
-The ``lightcurve`` column stores a nested frame for each object with the corresponding time series information, including time (MJD), flux, and flux error.  When accessing the light curve at a specific row, the result is a Pandas DataFrame with one row for each observation. Results in the nested light curve DataFrame are sorted by time. If the data comes from multiple surveys, this means the lgith curve's points will be interleaved in time order. The ``survey_idx`` column can be used to identify which survey each observation came from (see below for more details on the columns in the nested light curve DataFrame).
+The ``lightcurve`` column stores a nested frame for each object with the corresponding time-series information, including time (MJD), flux, and flux error. When accessing the light curve at a specific row, the result is a Pandas DataFrame with one row for each observation. Results in the nested light curve DataFrame are sorted by time. If the data comes from multiple surveys, this means the light curve's points will be interleaved in time order. The ``survey_idx`` column can be used to identify which survey each observation came from (see below for more details on the columns in the nested light curve DataFrame).
 
 .. code-block:: python
 
@@ -31,19 +31,19 @@ The key columns in the nested light curve DataFrame are:
     * ``fluxerr``: The uncertainty on the observed flux. See the :doc:`noise models <noise_models>` page for more information on how this is computed.
     * ``flux_perfect``: The underlying flux (in nJy) for the object as it reaches the Earth's atmosphere. This represents the object's flux with all effects applied (except atmosphere/sensor noise).
 
-The nested light curve DataFrame also contains book keeping information that can be useful in ad hoc post analysis:
+The nested light curve DataFrame also contains bookkeeping information that can be useful in ad hoc post-analysis:
 
     * ``survey_idx``: The index of the survey from which the observation was drawn (from the list of surveys provided to the simulator). Always 0 if only one survey is provided.
     * ``obs_idx``: The index of the observation in the survey's ``ObsTable``. This allows the user to look up additional information about the observation from the survey's observation table.
     * ``is_saturated``: A boolean flag indicating whether the observation is saturated.
 
-Note that if the ``output_file_path`` parameter is used, the results are written directly to disk instead of being returned in memory. For details see the `Saving Results` section below.
+Note that if the ``output_file_path`` parameter is used, the results are written directly to disk instead of being returned in memory. For details, see the `Saving Results` section below.
 
 
 Saved Simulation State
 -------------------------------------------------------------------------------
 
-The results table also contains a copy of the parameters used to simulate each object (in the ``params`` column) as a PyArrow StructArray. This allows users to easily lookup the parameters for a given object and use them for post analysis. The field names in the StructArray consist of the node name and parameter name (separated by a dot):
+The results table also contains a copy of the parameters used to simulate each object (in the ``params`` column) as a PyArrow StructArray. This allows users to easily look up the parameters for a given object and use them for post-analysis. The field names in the StructArray consist of the node name and parameter name (separated by a dot):
 
 For example, the parameter ``c`` from the node ``salt2`` would be stored under the field ``salt2.c``.
 
@@ -90,7 +90,7 @@ The new column will be named ``salt2_c`` with an underscore instead of a dot (so
 Joining ObsTable Data
 --------------------------------------------------------------------------------
 
-Users can include data from the ObsTables' rows in the results by using ``obstable_save_cols`` parameter when starting a simulation. This parameter takes a list of column names from the ObsTable. The values from these columns will be saved in "lightcurve" nested table, because there will be one value for each observation (which corresponds to a single row in the ObsTable).
+Users can include data from the ObsTables' rows in the results by using the ``obstable_save_cols`` parameter when starting a simulation. This parameter takes a list of column names from the ObsTable. The values from these columns will be saved in the nested ``lightcurve`` table, with one value per observation (corresponding to a row in the ObsTable).
 
 If users have already run a simulation and want to include specific columns from the ObsTable in the results table, they can use the ``results_append_obstable_data()`` function in utils/post_process_results.py:
 
@@ -101,7 +101,7 @@ If users have already run a simulation and want to include specific columns from
 
 The data will be stored in the ``test_col`` column in the nested light curve DataFrame.
 
-Note that if the simulation was run with multiple surveys, this function matches observations to each observation based on the ``survey_idx`` and ``obs_idx`` columns in the nested light curve DataFrame.  In this case, users will need to pass in a list of ObsTable in the same order as the original simulation.
+Note that if the simulation was run with multiple surveys, this function matches each observation to the appropriate row using the ``survey_idx`` and ``obs_idx`` columns in the nested light curve DataFrame. In this case, users will need to pass in a list of ObsTables in the same order as in the original simulation.
 
 
 Plotting Results
@@ -122,7 +122,7 @@ LightCurveLynx includes a variety of plotting functions to visualize the results
 
 The function takes arrays for flux and time, as well as optional arrays for flux errors and filters. The resulting plot will show the light curve with error bars and different colors for each filter.
 
-For example a plot of one of the light curves from the SIMSED.TDE-MOSFIT data set
+For example, a plot of one of the light curves from the SIMSED.TDE-MOSFIT data set
 (`zenodo link <https://zenodo.org/records/2612896>`__) is shown below.
 
 .. figure:: _static/plotted_lightcurve.png

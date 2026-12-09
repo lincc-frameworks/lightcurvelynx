@@ -59,7 +59,7 @@ Roman Simulated Data (RomanObsTable)
 -------------------------------------------------------------------------------
 The ``RomanObsTable`` class stores pointing and noise information from the `Nancy Grace Roman Space Telescope <https://roman.gsfc.nasa.gov>`__'s simulated survey data. The survey-specific constants are set to the values defined in the `Roman documentation <https://roman-docs.stsci.edu/>`__ and the `Roman GitHub repository <https://github.com/RomanSpaceTelescope>`__. 
 
-Special preprocessing is needed to handle the spectra observations (spectra simulation within LightCurveLynx is in early testing). Please contact the LightCurveLynx team if you need help with this.
+Special preprocessing is needed to handle spectroscopic observations, as spectral simulation within LightCurveLynx is still in early testing. Please contact the LightCurveLynx team if you need help with this.
 
 
 SkyMapper Data (SkyMapperObsTable)

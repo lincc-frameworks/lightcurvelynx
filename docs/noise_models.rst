@@ -3,15 +3,15 @@ Noise Models
 
 LightCurveLynx uses noise models to simulate atmospheric and sensor noise at the bandflux level for both band-level and spectra-level observations. 
 
-The band-level noise models operate on individual bandflux measurements and are derived from the ``FluxNoiseModel`` base class. These noise models' ``apply_noise`` function take an array of observer frame bandflux measurements and an optional ``ObsTable`` (which can provide additional per-observation information about the noise). It then computes an updated bandflux measurements after applying the noise and an array of flux error values.
+The band-level noise models operate on individual bandflux measurements and are derived from the ``FluxNoiseModel`` base class. Each noise model's ``apply_noise`` function takes an array of observer-frame bandflux measurements and an optional ``ObsTable``, which can provide additional per-observation information about the noise. It returns updated bandflux measurements and an array of flux errors.
 
 .. code-block:: python
 
     flux, fluxerr = noise_model.apply_noise(flux_perfect, obs_table=obs_table)
 
-Similarly, spectra-level noise models operate on entire spectra and are derived from the ``SpectrographNoiseModel`` base class. These noise models' ``apply_noise`` function take array T by B matrix of observer frame spectra where T is the number of observations and B is the number of spectral bins. They also take an optional ``ObsTable`` (which can provide additional per-observation information about the noise). The function computes an updated spectra after applying the noise and an matrix of flux error values.
+Similarly, spectra-level noise models operate on entire spectra and are derived from the ``SpectrographNoiseModel`` base class. Each noise model's ``apply_noise`` function takes a T-by-B matrix of observer-frame spectra, where T is the number of observations and B is the number of spectral bins. It also takes an optional ``ObsTable``, which can provide additional per-observation information about the noise. The function returns updated spectra and a matrix of flux errors.
 
-LightCurveLynx allows the user to select which noise model to use for the simulation, by including the corresponding noise model object (either a ``FluxNoiseModel`` or ``SpectrographNoiseModel`` object) within the ``SurveyInfo`` object passed to the simulator. As described below, different noise models can be applied by using different subclasses of these two base classes.
+LightCurveLynx allows users to select which noise model to use for a simulation by including the corresponding noise model object (either a ``FluxNoiseModel`` or ``SpectrographNoiseModel`` object) in the ``SurveyInfo`` object passed to the simulator. As described below, different noise models can be applied by using different subclasses of these two base classes.
 
 If no noise model is provided when creating the ``SurveyInfo`` object, the default noise model for that ``ObsTable`` subclass is used.
 
@@ -36,7 +36,7 @@ The ``PoissonFluxNoiseModel`` is a noise model that adds Gaussian noise to the b
 * ``zp``: The photometric zero point (nJy / electron).
 * ``zp_err_mag``: The uncertainty in the photometric zero point in magnitudes (optional, default is 0.0).
 
-Each of these can either be provided as columns in the ``ObsTable`` or single values for the survey.
+Each of these can either be provided as columns in the ``ObsTable`` or as a single value for the survey.
 
 The noise is drawn from a Gaussian distribution with a standard deviation equal to the square root of the total variance:
 
@@ -57,7 +57,7 @@ This noise model is the default for most surveys.
 GivenNoiseModel (Bandflux)
 --------------------------------------------------------------------------------
 
-The ``GivenNoiseModel`` is a noise model that uses a Gaussian distribution with the noise's standard deviation provided as a given column in the ``ObsTable``. This model does not compute any additional noise based on the bandflux measurements or other observation parameters.
+The ``GivenNoiseModel`` is a noise model that uses a Gaussian distribution with the noise's standard deviation provided in a column of the ``ObsTable``. This model does not compute any additional noise based on the bandflux measurements or other observation parameters.
 
 
 FiveSigmaDepthNoiseModel (Bandflux)

@@ -7,7 +7,7 @@ LightCurveLynx is designed to run statistically meaningful simulations, which me
 Default Behavior
 -------------------------------------------------------------------------------
 
-By default, LightCurveLynx uses per-node, per-simulation random number generators (RNGs) that are initialized with a random seed (via the default numpy behavior or `urandom`), such as:
+By default, LightCurveLynx uses per-node, per-simulation random number generators (RNGs) that are initialized with a random seed (via NumPy's default behavior or `urandom`), such as:
 
 .. code-block:: python
     
@@ -39,7 +39,7 @@ Note that even when passing a (seeded) global random number generator, the resul
 Per-Node Seeds
 -------------------------------------------------------------------------------
 
-In previous versions of LightCurveLynx, users could control randomness by providing per-node seeds. This behavior has been deprecated because it can lead to subtle bugs when combined with batching or parallel execution. Users should either provide a single global RNG to the simulation function or leave blank to create a new random number generator.
+In previous versions of LightCurveLynx, users could control randomness by providing per-node seeds. This behavior has been deprecated because it can lead to subtle bugs when combined with batching or parallel execution. Users should either provide a single global RNG to the simulation function or leave the ``rng`` argument unset to create a new random number generator.
 
 **Models should not maintain their own persistent random number generators internally.** This can cause non-random behavior when models are pickled/copied for batched (parallel) execution.
 
@@ -47,4 +47,4 @@ In previous versions of LightCurveLynx, users could control randomness by provid
 Parallelism and Randomness
 -------------------------------------------------------------------------------
 
-If provided a global RNG in parallel mode, LightCurveLynx will create a unique RNG for each batch of samples. This is done to avoid correlations between the batches. If you need to control randomness while running in parallel, you should provide a global RNG to the ``simulate_lightcurves()`` function. As noted above, the results may still vary if the batch size changes, because the sequence of random numbers used will differ.
+If a global RNG is provided in parallel mode, LightCurveLynx will create a unique RNG for each batch of samples. This is done to avoid correlations between the batches. If you need to control randomness while running in parallel, you should provide a global RNG to the ``simulate_lightcurves()`` function. As noted above, the results may still vary if the batch size changes, because the sequence of random numbers used will differ.
