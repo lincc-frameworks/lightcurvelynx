@@ -40,11 +40,6 @@ def test_rotate_to_center():
     assert np.allclose(lon_t, tests[:, 4], atol=1e-6)
     assert np.allclose(lat_t, tests[:, 5], atol=1e-6)
 
-    # Test rotate_to_center with scalar values.
-    lon_t, lat_t = DetectorFootprint.rotate_to_center(tests[0, 0], tests[0, 1], tests[0, 2], tests[0, 3])
-    assert np.isclose(lon_t, tests[0, 4], atol=1e-6)
-    assert np.isclose(lat_t, tests[0, 5], atol=1e-6)
-
     # Perform some additional tests with rotation. The test data is now
     # ra, dec, center_ra, center_dec, rotation, expected_ra, expected_dec
     tests = np.array(

@@ -175,15 +175,8 @@ class DetectorFootprint:
         tuple of np.ndarray
             Transformed (lon, lat) offsets from the center in degrees.
         """
-        # Make sure everything is a numpy array for vectorized operations.
-        ra = np.atleast_1d(ra)
-        dec = np.atleast_1d(dec)
-        center_ra = np.atleast_1d(center_ra)
-        center_dec = np.atleast_1d(center_dec)
         if rotation is None:
             rotation = np.zeros_like(ra)
-        else:
-            rotation = np.atleast_1d(rotation)
 
         target = SkyCoord(ra=ra * u.deg, dec=dec * u.deg, frame="icrs")
         origin = SkyCoord(ra=center_ra * u.deg, dec=center_dec * u.deg, frame="icrs")
@@ -358,6 +351,7 @@ class DetectorFootprint:
         rotation=0,
         point_ra=None,
         point_dec=None,
+        **kwargs,
     ):
         """Plot the footprint using matplotlib and an optional set of points to overlay.
 
@@ -379,6 +373,8 @@ class DetectorFootprint:
             Right ascension of points to overlay in degrees. None by default.
         point_dec : array-like or None, optional
             Declination of points to overlay in degrees. None by default.
+        **kwargs : dict
+            Optional parameters to pass to the plotting function
         """
         if ax is None:
             if figure is None:
@@ -407,9 +403,6 @@ class DetectorFootprint:
 
         # If points are provided, overlay them on the plot.
         if point_ra is not None and point_dec is not None:
-            point_ra = np.atleast_1d(point_ra)
-            point_dec = np.atleast_1d(point_dec)
-
             # Compute the transformed pixel coordinates relative to the center.
             pixel_x, pixel_y = self.sky_to_pixel(
                 point_ra, point_dec, center_ra, center_dec, rotation=rotation
