@@ -427,8 +427,14 @@ class LFBOTModel(SEDModel):
             raise ValueError("The FBOTModel is only defined for times > t0.")
 
         Rs, Ls = self._fbot_luminosity(times_new, state)
-        T_slow = (Ls[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
-        T_fast = (Ls[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
+
+        # Clamp luminosity to positive values to avoid invalid power calculation
+        # In the Wien tail and near edge cases, luminosity can become very small or slightly
+        # negative due to numerical precision; physically these correspond to negligible flux
+        Ls_clamped = np.maximum(Ls, 1e-30)
+
+        T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
+        T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
 
         distance = params["distance"]
         if not isinstance(distance, u.Quantity):

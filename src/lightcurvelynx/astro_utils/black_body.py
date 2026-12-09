@@ -90,6 +90,30 @@ def eval_blackbody_aa_k(temp, wave):
     # frequency (freq_hz) is in Hz, temperature (temp) is in K, Planck constant (h)
     # is in erg s, Boltzmann constant (k_B) is in erg/K. The formula gives the ouput
     # in CGS units of erg/s/cm^2/Hz/steradian.
-    inner_value = np.expm1(const.h.cgs.value * freq_hz / (const.k_B.cgs.value * temp))
-    bb_cgs = 2.0 * const.h.cgs.value * freq_hz**3 / (const.c.cgs.value**2 * inner_value)
+    exponent = const.h.cgs.value * freq_hz / (const.k_B.cgs.value * temp)
+
+    # Use Wien approximation (B_ν ≈ 2hν³/c² * exp(-hν/kT)) when exponent is large
+    # (which can happen for very low wavelengths or temperatures) to avoid an overflow
+    # in expm1.
+    wien_threshold = 100.0
+    wien_regime_mask = exponent > wien_threshold
+    bb_cgs = np.zeros_like(exponent, dtype=float)
+
+    # Rayleigh-Jeans and intermediate regimes: use expm1 for numerical stability.
+    if np.any(~wien_regime_mask):
+        inner_value = np.expm1(exponent[~wien_regime_mask])
+        bb_cgs[~wien_regime_mask] = (
+            2.0 * const.h.cgs.value * freq_hz[~wien_regime_mask] ** 3 / (const.c.cgs.value**2 * inner_value)
+        )
+
+    # Wien regime: use Wien approximation with direct exponential.
+    if np.any(wien_regime_mask):
+        bb_cgs[wien_regime_mask] = (
+            2.0
+            * const.h.cgs.value
+            * freq_hz[wien_regime_mask] ** 3
+            / const.c.cgs.value**2
+            * np.exp(-exponent[wien_regime_mask])
+        )
+
     return bb_cgs
