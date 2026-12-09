@@ -1,7 +1,7 @@
 Survey Data
 ========================================================================================
 
-In order to generate a simulation, the simulator needs information on whether the telescope is pointing and the noise characteristics at the time. As you can imagine, the available data and its format varies significantly from survey to survey (and even between data releases of the same survey). `LightCurveLynx` uses an object-based model to encapsulate the survey information and provide a common interface.
+To generate a simulation, the simulator needs to know where the telescope is pointing and the noise characteristics at the time of each observation. Available data and formats vary significantly from survey to survey (and even between data releases of the same survey). `LightCurveLynx` uses an object-based model to encapsulate the survey information and provide a common interface.
 
 `LightCurveLynx` includes built-in support for a range of instruments and surveys. The characteristics of these
 instruments and surveys are generally derived from published values and data releases (see comments in the code
@@ -17,7 +17,7 @@ The ``SurveyInfo`` class is a data wrapper that holds all of the information nee
 ObsTable
 -------------------------------------------------------------------------------
 
-The ``ObsTable`` parent class is top level interface for storing and manipulating survey data. At a minimum, it requires the pointing information (RA, dec, and time for image). In addition it can store a wide range of per-visit information (e.g. airmass, exposure time, filter, etc.) and or survey-specific constants (e.g. pixel scale and saturation magnitudes).
+The ``ObsTable`` parent class is the top-level interface for storing and manipulating survey data. At a minimum, it requires the pointing information (RA, Dec, and observation time). In addition, it can store a wide range of per-visit information (e.g., airmass, exposure time, and filter) and/or survey-specific constants (e.g., pixel scale and saturation magnitudes).
 
 In addition to a common API, ``ObsTable`` includes common processing that is used across many different types of surveys, including:
 
