@@ -65,17 +65,17 @@ Users can also train machine learning models to learn the noise characteristics 
 UncleValCorrectedNoiseModel
 --------------------------------------------------------------------------------
 
-The ``UncleValCorrectedNoiseModel`` wraps another ``FluxNoiseModel`` and corrects its flux errors using an uncertainty-correction model trained with `uncle-val <https://github.com/lincc-frameworks/uncle-val>`_. The base noise model computes the (pipeline-like) flux error ``err``. The uncle-val model then predicts a factor ``u`` such that the actual scatter is ``u * err``:
+The ``UncleValCorrectedNoiseModel`` wraps another ``FluxNoiseModel`` and corrects its flux errors using an uncertainty-correction model trained with `uncle-val <https://github.com/lincc-frameworks/uncle-val>`_ (`Malanchev et al. 2026 <https://arxiv.org/abs/2611.33419>`_). The base noise model computes the (pipeline-like) flux error ``err``. The uncle-val model then predicts a factor ``u`` such that the actual scatter is ``u * err``:
 
 .. code-block:: python
 
     normal = rng.normal(loc=0.0, scale=1.0)        # a single draw shared by both steps
     f0 = bandflux_perfect + err * normal             # flux measured with the base error
-    u, s = uncle_val_model(f0, err, observing conditions)
-    flux = bandflux_perfect + u * err * normal + s * u * err
+    u, _ = uncle_val_model(f0, err, observing conditions)
+    flux = bandflux_perfect + u * err * normal
     flux_err = u * err
 
-where ``s`` is an optional flux shift output by some uncle-val models (zero otherwise).
+Some uncle-val models also output a flux shift ``s``. According to uncle-val, ``s`` should be 0, so it is ignored when applying noise.
 
 By default the ``2026-07-08_DP2_Object_ForcedDiffSource`` model (trained on Rubin DP2 forced photometry on difference images) is downloaded and used. Any other uncle-val ONNX model can be used instead with ``model_path``. The model inputs are read from the ONNX file's metadata.
 
