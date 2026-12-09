@@ -11,6 +11,7 @@ from lightcurvelynx.models.kasen_ia_companion import (
     KASEN_COMPANIONS,
     KasenIaCompanionModel,
     _load_kasen_companion_grid,
+    _smooth_luminosity,
 )
 from lightcurvelynx.models.redback_models import try_import_redback
 
@@ -96,7 +97,7 @@ def test_kasen_matches_regular_grid_interpolator(kasen_data_dir):
         viewing_angle=90.0,
         t0=0.0,
         wave_smoothing_aa=None,
-        lg_time_smoothing=None,
+        time_smoothing=None,
         data_dir=kasen_data_dir,
     )
 
@@ -111,26 +112,52 @@ def test_kasen_matches_regular_grid_interpolator(kasen_data_dir):
         np.testing.assert_allclose(model._compute_kasen_luminosity(times, waves, angle), expected, rtol=1e-7)
 
 
-@pytest.mark.parametrize("wave_smoothing_aa,lg_time_smoothing", [(100.0, None), (None, 0.2), (500.0, 0.1)])
-def test_kasen_smoothing_conserves_energy(kasen_data_dir, wave_smoothing_aa, lg_time_smoothing):
-    """Test that the smoothing changes the grid but conserves the energy at every angle."""
+@pytest.mark.parametrize("wave_smoothing_aa", [100.0, 500.0])
+def test_kasen_wave_smoothing_conserves_energy(kasen_data_dir, wave_smoothing_aa):
+    """Test that the wavelength smoothing changes the grid but conserves the energy at every angle."""
     raw = KasenIaCompanionModel(
-        "a2e13", t0=0.0, wave_smoothing_aa=None, lg_time_smoothing=None, data_dir=kasen_data_dir
+        "a2e13", t0=0.0, wave_smoothing_aa=None, time_smoothing=None, data_dir=kasen_data_dir
     )
     smoothed = KasenIaCompanionModel(
-        "a2e13",
-        t0=0.0,
-        wave_smoothing_aa=wave_smoothing_aa,
-        lg_time_smoothing=lg_time_smoothing,
-        data_dir=kasen_data_dir,
+        "a2e13", t0=0.0, wave_smoothing_aa=wave_smoothing_aa, time_smoothing=None, data_dir=kasen_data_dir
     )
     assert not np.allclose(smoothed._luminosity, raw._luminosity)
-    # The fake grid is uniform, so the energy is proportional to the sum over time and wavelength.
-    np.testing.assert_allclose(smoothed._luminosity.sum(axis=(1, 2)), raw._luminosity.sum(axis=(1, 2)))
+    # The fake grid is uniform, so the energy is proportional to the sum over wavelength.
+    np.testing.assert_allclose(smoothed._luminosity.sum(axis=2), raw._luminosity.sum(axis=2))
+
+
+def test_kasen_time_smoothing():
+    """Test the Gaussian time smoothing, zero-padded at both ends of the grid."""
+    times = np.arange(0.05, 10.0, 0.1)
+    waves = np.array([4000.0, 4100.0])
+    sigma = 0.5  # days
+    # The radius of the kernel, truncated at 4 sigma, in grid steps.
+    radius = 20
+
+    # A spike in the middle of the grid becomes a normalized Gaussian, truncated at 4 sigma.
+    spike = np.zeros((1, len(times), len(waves)))
+    spike[0, 50] = 1.0
+    smoothed, smoothed_times = _smooth_luminosity(spike, times, waves, None, sigma)
+    offsets = np.arange(len(smoothed_times)) - 50
+    gaussian = np.where(np.abs(offsets) <= radius, np.exp(-0.5 * (0.1 * offsets / sigma) ** 2), 0.0)
+    np.testing.assert_allclose(smoothed[0, :, 0], gaussian / gaussian.sum(), atol=1e-12)
+
+    # The grid is extended after the last epoch by the radius of the kernel.
+    np.testing.assert_allclose(smoothed_times, np.arange(len(times) + radius) * 0.1 + 0.05)
+
+    # A constant light curve stays constant away from the ends, loses about half of the flux at
+    # the first and the last epochs, and fades to zero after the last epoch.
+    constant = np.ones((1, len(times), len(waves)))
+    smoothed, _ = _smooth_luminosity(constant, times, waves, None, sigma)
+    np.testing.assert_allclose(smoothed[0, radius : len(times) - radius], 1.0)
+    assert 0.5 < smoothed[0, 0, 0] < 0.6
+    assert 0.5 < smoothed[0, len(times) - 1, 0] < 0.6
+    assert np.all(np.diff(smoothed[0, len(times) - 1 :, 0]) < 0.0)
+    assert smoothed[0, -1, 0] < 1e-4
 
 
 def test_kasen_compute_sed(kasen_data_dir):
-    """Test that the SED blends the Kasen luminosity at the given distance into the Arnett model."""
+    """Test that the SED adds the Kasen excess over the largest angle at the distance to the Arnett model."""
     t0 = 60000.0
     distance = 1.0e6  # pc
     model = KasenIaCompanionModel(
@@ -141,13 +168,15 @@ def test_kasen_compute_sed(kasen_data_dir):
     state = model.sample_parameters()
     sed = model.evaluate_sed(t0 + phases, waves, state)
 
-    lum = model._compute_kasen_luminosity(phases, waves, 50.0) * u.erg / u.s / u.AA
-    flam = lum / (4.0 * np.pi * (distance * u.pc) ** 2)
+    excess = np.clip(
+        model._compute_kasen_luminosity(phases, waves, 50.0)
+        - model._compute_kasen_luminosity(phases, waves, np.max(_FAKE_ANGLES)),
+        0.0,
+        np.inf,
+    )
+    flam = excess * u.erg / u.s / u.AA / (4.0 * np.pi * (distance * u.pc) ** 2)
     kasen = (flam * (waves * u.AA) ** 2 / const.c).to_value(u.nJy)
-    # A smoothstep from 0 at the explosion to 1 at the end of the grid.
-    x = np.clip(phases / _FAKE_TIMES[-1], 0.0, 1.0)
-    alpha = (x * x * (3.0 - 2.0 * x))[:, None]
-    expected = (1.0 - alpha) * kasen + alpha * model._compute_arnett_sed(phases, waves, state)
+    expected = kasen + model._compute_arnett_sed(phases, waves, state)
     # The tolerance accounts for the rounding of the phases computed from MJD.
     np.testing.assert_allclose(sed, expected, rtol=1e-8)
     assert model.maxphase() == 3000.0
@@ -155,6 +184,56 @@ def test_kasen_compute_sed(kasen_data_dir):
     # The flux is zero before the first epoch of the grid and after the maximum time.
     outside = model.evaluate_sed(t0 + np.array([-1.0, 0.01, 3000.5, 4000.0]), waves, state)
     np.testing.assert_array_equal(outside, 0.0)
+
+    # At the largest viewing angle there is no excess, so the model is the Arnett model.
+    state = model.sample_parameters(given_args={model.node_string: {"viewing_angle": np.max(_FAKE_ANGLES)}})
+    np.testing.assert_allclose(
+        model.evaluate_sed(t0 + phases, waves, state),
+        model._compute_arnett_sed(phases, waves, state),
+        rtol=1e-8,
+    )
+
+    # The amplitude of the Arnett model scales it, and zero leaves the excess alone.
+    for amplitude in [0.0, 2.0]:
+        state = model.sample_parameters(given_args={model.node_string: {"arnett_amplitude": amplitude}})
+        np.testing.assert_allclose(
+            model.evaluate_sed(t0 + phases, waves, state),
+            kasen + amplitude * model._compute_arnett_sed(phases, waves, state),
+            rtol=1e-8,
+        )
+
+
+def test_kasen_no_baseline(kasen_data_dir, monkeypatch):
+    """Test that without a baseline the SED is the Kasen grid alone, which does not need redback."""
+
+    def no_redback():
+        raise ImportError("redback is not installed")
+
+    monkeypatch.setattr(kasen_ia_companion, "try_import_redback", no_redback)
+
+    t0 = 60000.0
+    distance = 1.0e6  # pc
+    model = KasenIaCompanionModel(
+        "a2e12", viewing_angle=50.0, t0=t0, distance=distance, sed_baseline="no", data_dir=kasen_data_dir
+    )
+    assert model.sed_baseline == "no"
+    # The grid is extended after its last epoch by the default time smoothing.
+    assert model.maxphase() == model._times[-1]
+    assert model.maxphase() > _FAKE_TIMES[-1]
+
+    phases = np.array([0.05, 0.1, 0.2, 0.35, 1.0])
+    waves = np.array([4000.0, 4150.0, 4300.0, 4500.0])
+    state = model.sample_parameters()
+    sed = model.evaluate_sed(t0 + phases, waves, state)
+
+    lum = model._compute_kasen_luminosity(phases, waves, 50.0) * u.erg / u.s / u.AA
+    flam = lum / (4.0 * np.pi * (distance * u.pc) ** 2)
+    expected = (flam * (waves * u.AA) ** 2 / const.c).to_value(u.nJy)
+    np.testing.assert_allclose(sed, expected, rtol=1e-8)
+
+    # The flux is zero after the end of the grid.
+    after = model.evaluate_sed(t0 + model.maxphase() + np.array([0.5, 20.0]), waves, state)
+    np.testing.assert_array_equal(after, 0.0)
 
 
 def test_kasen_arnett_sed(kasen_data_dir):
@@ -194,6 +273,10 @@ def test_kasen_invalid(kasen_data_dir):
     """Test that we raise errors for invalid inputs."""
     with pytest.raises(ValueError):
         _ = KasenIaCompanionModel("a2e13", viewing_angle=90.0, distance=10.0, data_dir=kasen_data_dir)
+    with pytest.raises(ValueError):
+        _ = KasenIaCompanionModel(
+            "a2e13", viewing_angle=90.0, t0=0.0, sed_baseline="kasen", data_dir=kasen_data_dir
+        )
 
     # A model without a distance cannot compute fluxes.
     model = KasenIaCompanionModel("a2e13", viewing_angle=90.0, t0=0.0, data_dir=kasen_data_dir)

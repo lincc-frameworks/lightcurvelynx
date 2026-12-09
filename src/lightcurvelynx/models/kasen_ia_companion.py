@@ -12,10 +12,10 @@ repository. On first use the repository's archive is downloaded once, the spectr
 converted into a single ``.npz`` file per companion and stored in the LightCurveLynx
 data cache directory, and the archive is removed.
 
-The spectra cover only the first 10 days after explosion, so the model blends them with
-the Arnett (1982) model of the supernova, computed with redback. The weight of the Arnett
-model rises smoothly from 0 at the explosion to 1 at the end of the grid, and the Arnett
-model continues the light curve to later times.
+The spectra cover only the first 10 days after explosion, so the model takes from them
+only the interaction excess, the flux above that at the largest viewing angle of the grid,
+and adds it to the Arnett (1982) model of the supernova, computed with redback, which
+covers the whole light curve.
 
 This model is based on the `original notebook
 <https://colab.research.google.com/drive/1uSY8vTTeYLaTkDIKMSkLtSHDAQsoam5p>`_.
@@ -32,7 +32,7 @@ import astropy.units as u
 import numpy as np
 from citation_compass import CiteClass, cite_function
 from scipy.interpolate import interp1d
-from scipy.special import ndtr
+from scipy.ndimage import gaussian_filter1d
 
 from lightcurvelynx import _LIGHTCURVELYNX_DOWNLOAD_DATA_DIR
 from lightcurvelynx.astro_utils.black_body import black_body_luminosity_density_per_solid
@@ -210,67 +210,49 @@ def _linear_interp(grid, values, x, axis):
     return interp(x)
 
 
-def _bin_edges(centers):
-    """The edges of the bins around the given centers: midpoints, extended by half a bin at the ends."""
-    mid = 0.5 * (centers[1:] + centers[:-1])
-    return np.concatenate([[2.0 * centers[0] - mid[0]], mid, [2.0 * centers[-1] - mid[-1]]])
+def _smooth_luminosity(luminosity, times, wavelengths, wave_smoothing_aa, time_smoothing):
+    """Smooth an (A, T, W) luminosity grid with Gaussians in wavelength and in time.
 
-
-def _smoothing_matrix(centers, edges, sigma):
-    """The matrix of a Gaussian smoothing of binned energies, which conserves the energy."""
-
-    # [i, j] is the part of the Gaussian centered on bin j that falls between lo[i] and hi[i].
-    def gaussian_fraction(lo, hi):
-        return ndtr((hi[:, None] - centers) / sigma) - ndtr((lo[:, None] - centers) / sigma)
-
-    lo, hi = edges[:-1], edges[1:]
-    matrix = gaussian_fraction(lo, hi)
-    # Reflect the parts outside of the grid back into it.
-    for edge in (edges[0], edges[-1]):
-        # Infinite edges (lg t = -inf at t = 0) have nothing beyond them.
-        if np.isfinite(edge):
-            matrix += gaussian_fraction(2.0 * edge - hi, 2.0 * edge - lo)
-    # Normalize to account for multiple reflections, if the kernel is as wide as the grid.
-    return matrix / matrix.sum(axis=0)
-
-
-def _smooth_luminosity(luminosity, times, wavelengths, wave_smoothing_aa, lg_time_smoothing):
-    """Smooth an (A, T, W) luminosity grid in wavelength and in lg(time), conserving energy.
+    The wavelength smoothing reflects the grid at its ends, so it conserves the energy.
+    The time smoothing pads the grid with zeros at both ends, and it extends the grid after
+    its last epoch by the radius of the kernel, so the luminosity fades smoothly to zero
+    there instead of dropping to zero at the last epoch.
 
     Parameters
     ----------
     luminosity : numpy.ndarray
         An A x T x W array of the specific luminosity.
     times : numpy.ndarray
-        A length T array of the grid times since explosion (in days).
+        A length T array of the uniform grid times since explosion (in days).
     wavelengths : numpy.ndarray
-        A length W array of the grid wavelengths (in Angstroms).
+        A length W array of the uniform grid wavelengths (in Angstroms).
     wave_smoothing_aa : float or None
         The standard deviation of the Gaussian in wavelength (in Angstroms), or None
         for no smoothing in wavelength.
-    lg_time_smoothing : float or None
-        The standard deviation of the Gaussian in the decimal logarithm of the time since
-        explosion, lg(t / 1 day), in dex, or None for no smoothing in time.
+    time_smoothing : float or None
+        The standard deviation of the Gaussian in the time since explosion (in days),
+        or None for no smoothing in time.
 
     Returns
     -------
     luminosity : numpy.ndarray
-        The smoothed A x T x W array.
+        The smoothed A x T' x W array.
+    times : numpy.ndarray
+        A length T' array of the times of the smoothed grid (in days), which is extended
+        after the last epoch if the grid is smoothed in time.
     """
     if wave_smoothing_aa is not None:
-        edges = _bin_edges(wavelengths)
-        widths = np.diff(edges)
-        matrix = _smoothing_matrix(wavelengths, edges, wave_smoothing_aa)
-        luminosity = (luminosity * widths) @ matrix.T / widths
-    if lg_time_smoothing is not None:
-        # Nothing is emitted before the explosion, so the first bin starts at t = 0 (lg t = -inf).
-        edges = _bin_edges(times)
-        edges[0] = 0.0
-        widths = np.diff(edges)[:, None]
-        log_edges = np.concatenate([[-np.inf], np.log10(edges[1:])])
-        matrix = _smoothing_matrix(np.log10(times), log_edges, lg_time_smoothing)
-        luminosity = matrix @ (luminosity * widths) / widths
-    return luminosity
+        sigma = wave_smoothing_aa / (wavelengths[1] - wavelengths[0])
+        luminosity = gaussian_filter1d(luminosity, sigma, axis=2, mode="reflect")
+    if time_smoothing is not None:
+        step = times[1] - times[0]
+        sigma = time_smoothing / step
+        # The kernel is truncated at 4 sigma; the grid is extended by its radius to keep the tail.
+        radius = int(np.ceil(4.0 * sigma))
+        times = times[0] + step * np.arange(len(times) + radius)
+        luminosity = np.pad(luminosity, [(0, 0), (0, radius), (0, 0)])
+        luminosity = gaussian_filter1d(luminosity, sigma, axis=1, mode="constant", radius=radius)
+    return luminosity, times
 
 
 class KasenIaCompanionModel(SEDModel, CiteClass):
@@ -293,19 +275,21 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     time, wavelength, and the cosine of the viewing angle, and it is zero outside of the
     grid in any of the three dimensions.
 
-    By default the grid is smoothed with a Gaussian in the decimal logarithm of time
-    (sigma = 0.075 dex), and optionally with a Gaussian in wavelength. The lg(time) kernel is
-    narrower than the grid step in the first hours, so it keeps the sharp early interaction
-    flash while smoothing the later, slowly evolving epochs. The smoothing redistributes
-    energy between the grid bins, reflecting it at the grid edges, so it conserves the total
-    radiated energy.
+    By default the grid is smoothed with a Gaussian in time (sigma = 1 day), and
+    optionally with a Gaussian in wavelength. The wavelength smoothing reflects the grid at its
+    ends, so it conserves the energy. The time smoothing pads the grid with zeros at both ends
+    and extends it after the last epoch by 4 sigma, so the luminosity fades smoothly to zero
+    after the end of the grid instead of dropping to zero.
 
-    The model blends the grid with the Arnett (1982) model of the supernova, computed with
-    redback, which continues past the end of the grid. The model is
-    (1 - alpha(t)) K(t) + alpha(t) A(t), where
-    K is the Kasen model, A is the Arnett model, t is the time since explosion, and
-    alpha(t) = 3 x^2 - 2 x^3 with x = min(max(t / t_end, 0), 1), where t_end = 9.95 days is
-    the last epoch of the grid. The default Arnett parameters follow the Kasen (2010) ejecta:
+    The model adds the interaction excess of the grid to the Arnett (1982) model of the
+    supernova, computed with redback, which continues past the end of the grid. The model is
+    max(K(t, theta) - K(t, theta_max), 0) + A(t), where K is the Kasen model, A is the
+    Arnett model, t is the time since explosion, theta is the viewing angle, and
+    theta_max = 167.16 degrees is the largest viewing angle of the grid, at which the
+    interaction is the weakest. Without the time smoothing, the Kasen part is zero after the
+    last epoch of the grid, 9.95 days. With sed_baseline="no", the model is the Kasen model
+    alone, K(t, theta), which includes the underlying supernova emission, and covers only the
+    grid. The default Arnett parameters follow the Kasen (2010) ejecta:
     0.6 M_sun of 56Ni in a Chandrasekhar mass ejecta with a kinetic energy of 1e51 erg. The
     default optical opacity is that of the Doppler-broadened iron group lines that dominate
     SNe Ia (Kasen & Woosley 2007), and the default gamma-ray opacity is 0.06 Y_e cm^2/g with
@@ -323,13 +307,14 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     * redshift - The object's redshift. [from BasePhysicalModel]
     * t0 - The time of explosion, MJD. [from BasePhysicalModel]
     * viewing_angle - The viewing angle in degrees. The grid covers 12.84 to 167.16 degrees,
-      and the Kasen (2010) part of the flux is zero outside of this range.
+      and the Kasen (2010) excess is zero outside of this range.
     * ejecta_mass - The ejecta mass of the Arnett model in M_sun.
     * nickel_mass - The 56Ni mass of the Arnett model in M_sun.
     * kinetic_energy - The kinetic energy of the ejecta of the Arnett model in erg.
     * kappa - The optical opacity of the Arnett model in cm^2/g.
     * kappa_gamma - The gamma-ray opacity of the Arnett model in cm^2/g.
     * temperature_floor - The photospheric temperature floor of the Arnett model in K.
+    * arnett_amplitude - The factor by which the Arnett model is multiplied.
 
     References
     ----------
@@ -346,6 +331,8 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     ----------
     companion : str
         The companion model.
+    sed_baseline : str
+        The baseline of the SED, "arnett" or "no".
 
     Parameters
     ----------
@@ -359,9 +346,16 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         or None to disable it. The smoothing barely changes the passband fluxes, so it is
         needed only for smoother spectra, for which we recommend a value of about 200 Angstroms.
         Default: None
-    lg_time_smoothing : float or None, optional
-        The standard deviation of the Gaussian smoothing in the decimal logarithm of the
-        time since explosion, lg(t / 1 day), in dex, or None to disable it. Default: 0.075
+    time_smoothing : float or None, optional
+        The standard deviation of the Gaussian smoothing in the time since explosion
+        (in days), or None to disable it. Default: 1.0
+    sed_baseline : str, optional
+        The baseline that the Kasen (2010) grid is combined with. "arnett" gives the full
+        model, the interaction excess over the largest viewing angle of the grid plus the
+        Arnett model, max(K(theta) - K(theta_max), 0) + A, which covers the times up to the
+        maximum time of the redback Arnett model. "no" gives the Kasen (2010) grid alone,
+        K(theta), which covers only the times of the grid (extended by the time smoothing),
+        and the Arnett parameters are not used. Default: "arnett"
     ejecta_mass : parameter, optional
         The ejecta mass of the Arnett model (in M_sun). Default: 1.4, the Chandrasekhar mass
         that the Kasen (2010) ejecta are scaled to: the velocity scale of the ejecta,
@@ -379,10 +373,13 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         0.06 Y_e cm^2/g with Y_e = 0.5 (Swartz et al. 1995).
     temperature_floor : parameter, optional
         The photospheric temperature floor of the Arnett model (in K). Default: 500.0
+    arnett_amplitude : parameter, optional
+        The factor by which the Arnett model is multiplied. It is mostly for debugging
+        purposes, for example 0.0 gives the interaction excess alone. Default: 1.0
     time_extrapolation : FluxExtrapolationModel or tuple, optional
         The extrapolation model(s) to use for times outside of the model's phase range.
         Default: zero padding, so the flux is zero before the first epoch of the grid and
-        after the maximum time of the redback Arnett model.
+        after the maximum phase of the model.
     data_dir : str or Path, optional
         The directory in which to store the data. Defaults to the
         "kasen2010_companion" subdirectory of the LightCurveLynx data cache directory.
@@ -399,13 +396,15 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         viewing_angle=None,
         *,
         wave_smoothing_aa=None,
-        lg_time_smoothing=0.075,
+        time_smoothing=1.0,
+        sed_baseline="arnett",
         ejecta_mass=1.4,
         nickel_mass=0.6,
         kinetic_energy=1e51,
         kappa=0.1,
         kappa_gamma=0.03,
         temperature_floor=500.0,
+        arnett_amplitude=1.0,
         time_extrapolation=None,
         data_dir=None,
         force_download=False,
@@ -413,13 +412,17 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     ):
         if kwargs.get("t0") is None:
             raise ValueError("KasenIaCompanionModel requires a t0 parameter (the time of explosion).")
+        if sed_baseline not in ("arnett", "no"):
+            raise ValueError(f'sed_baseline must be "arnett" or "no", but got {sed_baseline!r}.')
         if time_extrapolation is None:
             time_extrapolation = ZeroPadding()
         super().__init__(time_extrapolation=time_extrapolation, **kwargs)
 
-        redback = try_import_redback()
-        # The maximum time of the redback Arnett model (in days).
-        self._arnett_max_time = redback.model_library.get_model_metadata("arnett").max_time_days
+        self.sed_baseline = sed_baseline
+        if sed_baseline == "arnett":
+            redback = try_import_redback()
+            # The maximum time of the redback Arnett model (in days).
+            self._arnett_max_time = redback.model_library.get_model_metadata("arnett").max_time_days
 
         self.add_parameter("ejecta_mass", ejecta_mass, description="The ejecta mass in M_sun.")
         self.add_parameter("nickel_mass", nickel_mass, description="The 56Ni mass in M_sun.")
@@ -429,19 +432,23 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         self.add_parameter(
             "temperature_floor", temperature_floor, description="The photospheric temperature floor in K."
         )
+        self.add_parameter(
+            "arnett_amplitude", arnett_amplitude, description="The factor of the Arnett model."
+        )
         self.companion = companion
         grid = _load_kasen_companion_grid(companion, data_dir=data_dir, force_download=force_download)
-        self._times = grid["times"]
         self._wavelengths = grid["wavelengths"]
         # The angles are sorted in increasing order, so their cosines are reversed to be increasing.
         self._cos_angles = np.cos(np.radians(grid["angles"][::-1]))
+        # The largest viewing angle of the grid, with the weakest interaction (in degrees).
+        self._max_angle = float(np.max(grid["angles"]))
         # An (A, T, W) array in erg/s/Angstrom, converted to float64 first to avoid overflow.
-        self._luminosity = _smooth_luminosity(
+        self._luminosity, self._times = _smooth_luminosity(
             grid["luminosity"][::-1].astype(np.float64) * _KASEN_FILE_LUM_UNIT,
-            self._times,
+            grid["times"],
             self._wavelengths,
             wave_smoothing_aa,
-            lg_time_smoothing,
+            time_smoothing,
         )
 
         if viewing_angle is None:
@@ -509,10 +516,13 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         Returns
         -------
         maxphase : float
-            The maximum phase of the model (in days), the maximum time of the redback
-            Arnett model.
+            The maximum phase of the model (in days): the maximum time of the redback
+            Arnett model for sed_baseline="arnett", and the last epoch of the grid (extended
+            by the time smoothing) for sed_baseline="no".
         """
-        return self._arnett_max_time
+        if self.sed_baseline == "arnett":
+            return self._arnett_max_time
+        return float(self._times[-1])
 
     def _compute_kasen_luminosity(self, phases, wavelengths, viewing_angle):
         """Compute the specific luminosity of the Kasen (2010) grid by linear interpolation.
@@ -540,26 +550,6 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         lum = _linear_interp(self._cos_angles, self._luminosity, cos_angle, axis=0)
         lum = _linear_interp(self._times, lum, phases, axis=0)
         return _linear_interp(self._wavelengths, lum, wavelengths, axis=1)
-
-    def _arnett_weight(self, phases):
-        """Compute the weight of the Arnett model in the blend, alpha(t).
-
-        alpha(t) = 3 x^2 - 2 x^3 with x = min(max(t / t_end, 0), 1), where t_end is the last
-        epoch of the grid. It rises smoothly from 0 at the explosion to 1 at t_end, with
-        zero slope at both ends.
-
-        Parameters
-        ----------
-        phases : numpy.ndarray
-            A length T array of rest frame times since explosion (in days).
-
-        Returns
-        -------
-        weight : numpy.ndarray
-            A length T array of the weights of the Arnett model.
-        """
-        x = np.clip(np.asarray(phases) / self._times[-1], 0.0, 1.0)
-        return x * x * (3.0 - 2.0 * x)
 
     def _compute_arnett_sed(self, phases, wavelengths, graph_state):
         """Compute the rest frame flux density of the redback Arnett (1982) model.
@@ -645,6 +635,9 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
 
         phases = np.asarray(times) - params["t0"]
         lum = self._compute_kasen_luminosity(phases, wavelengths, params["viewing_angle"])
+        if self.sed_baseline == "arnett":
+            # The interaction excess over the largest viewing angle, which can not be negative.
+            lum = np.maximum(lum - self._compute_kasen_luminosity(phases, wavelengths, self._max_angle), 0.0)
         distance_cm = params["distance"] * PARSEC_TO_CM
         flux_density = flam_to_fnu(
             lum / (4.0 * np.pi * distance_cm**2),
@@ -653,6 +646,7 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
             flam_unit=u.erg / u.second / u.cm**2 / u.AA,
             fnu_unit=u.nJy,
         )
-        alpha = self._arnett_weight(phases)[:, None]
-        arnett = self._compute_arnett_sed(phases, wavelengths, graph_state)
-        return (1.0 - alpha) * flux_density + alpha * arnett
+        if self.sed_baseline == "arnett":
+            arnett = self._compute_arnett_sed(phases, wavelengths, graph_state)
+            flux_density += params["arnett_amplitude"] * arnett
+        return flux_density
