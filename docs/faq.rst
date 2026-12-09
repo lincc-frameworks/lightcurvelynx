@@ -106,7 +106,7 @@ Can I Rerun a Simulation with the Same Parameters?
 
 Yes. There are two approaches to doing this.
 
-First, to reproduce exactly the same results, initialize a new random number generator with the same seed for each call to ``simulate_lightcurves()``. Keep the simulation inputs and settings, including the batch size, unchanged. Reusing the same generator instance advances its state, so it generally will not reproduce the same results.
+First, to reproduce exactly the same results, initialize a new random number generator with the same seed for each call to ``simulate_lightcurves()``. Keep the simulation inputs and settings, including the batch size, unchanged.
 
 Second, LightCurveLynx allows you to rerun a new simulation with the same model parameters by using the ``GraphState`` object. The ``GraphState`` object captures the state of the simulation graph and allows you to rerun the simulation with the same parameters. This approach can be used to rerun a simulation with different survey information (or the same survey information and different noise realizations). This is particularly useful if you want to compare the results you get from different surveys on the exact same set of objects.
 

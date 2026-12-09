@@ -20,7 +20,7 @@ of the LightCurveLynx package and how to use it.
 Technical Details
 -----------------------------------------------------------------------------------------
 
-The following notebooks provide in-depth technical information about specific
+The following notebooks provide in-depth technical deep dives into specific
 features and models of the LightCurveLynx package.
 
 .. toctree::

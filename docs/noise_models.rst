@@ -36,7 +36,7 @@ The ``PoissonFluxNoiseModel`` is a noise model that adds Gaussian noise to the b
 * ``zp``: The photometric zero point (nJy / electron).
 * ``zp_err_mag``: The uncertainty in the photometric zero point in magnitudes (optional, default is 0.0).
 
-Each of these can either be provided as columns in the ``ObsTable`` or as a single value for the survey.
+Each of these can either be provided as a column in the ``ObsTable`` or as a single value for the survey.
 
 The noise is drawn from a Gaussian distribution with a standard deviation equal to the square root of the total variance:
 
