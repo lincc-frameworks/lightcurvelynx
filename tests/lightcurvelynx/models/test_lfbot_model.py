@@ -109,8 +109,7 @@ def test_lfbot_model_parameter_sampling():
     assert state["model"]["vfast"] > 0
 
     # Check that the citations include Metzger 2022
-    citations = find_in_citations(model)
-    assert any("Metzger 2022" in c for c in citations)
+    assert len(find_in_citations("Metzger (2022)")) > 0
 
 
 def test_lfbot_flare_model_warnings():
