@@ -14,7 +14,7 @@ location is resolved in the following priority order:
 2. ``$XDG_CACHE_HOME/lightcurvelynx``, if ``XDG_CACHE_HOME`` is set.
 3. ``~/.cache/lightcurvelynx`` (default).
 
-To redirect the cache to a custom location — for example on an HPC system where the
+To redirect the cache to a custom location — for example, on an HPC system where the
 home directory is read-only or quota-limited — set the environment variable before
 running your code:
 
@@ -106,7 +106,7 @@ Can I Rerun a Simulation with the Same Parameters?
 
 Yes. There are two approaches to doing this.
 
-First, if you want to produce exactly the same results, you can provide a random number generator with a fixed seed to the ``simulate_lightcurves()`` function. This will ensure that the same random numbers are used in the simulation for both parameter sampling and noise generation, resulting in identical outputs.
+First, to reproduce exactly the same results, initialize a new random number generator with the same seed for each call to ``simulate_lightcurves()``. Keep the simulation inputs and settings, including the batch size, unchanged. Reusing the same generator instance advances its state, so it generally will not reproduce the same results.
 
 Second, LightCurveLynx allows you to rerun a new simulation with the same model parameters by using the ``GraphState`` object. The ``GraphState`` object captures the state of the simulation graph and allows you to rerun the simulation with the same parameters. This approach can be used to rerun a simulation with different survey information (or the same survey information and different noise realizations). This is particularly useful if you want to compare the results you get from different surveys on the exact same set of objects.
 
@@ -127,9 +127,9 @@ Then you pass this ``previous_state`` to the ``simulate_lightcurves()`` function
         graph_state=previous_state,
     )
 
-You can see the :doc:`multiple surveys demo notebook <notebooks/multiple_surveys>` or the :doc:`Resampling LCLIB notebook <notebooks/pre_executed/lclib_example>` for examples of how to do this.
+See the :doc:`multiple surveys demo notebook <notebooks/multiple_surveys>` and the :doc:`Resampling LCLIB notebook <notebooks/pre_executed/lclib_example>` for examples of how to do this.
 
-It is possible to change the values within the ``GraphState`` object before passing it to the ``simulate_lightcurves()`` function. For example, you might want to change the objects' ``t0`` values to correspond to the new survey's time range. However, care should be taken when changing the values within the ``GraphState`` object. If other parameters depend on the values you change, they will **not** be updated automatically and you can end up with inconsistent results.
+It is possible to change the values within the ``GraphState`` object before passing it to the ``simulate_lightcurves()`` function. For example, you might want to change the objects' ``t0`` values to correspond to the new survey's time range. However, care should be taken when changing the values within the ``GraphState`` object. If other parameters depend on the values you change, they will **not** be updated automatically, and you can end up with inconsistent results.
 
 
 Can I Simulate Spectra?
@@ -138,7 +138,7 @@ Can I Simulate Spectra?
 Yes, with some caveats. LightCurveLynx has built-in support for simulating spectrographs. The measurements returned are bin-integrated fluxes for each bin in the spectrograph, in units of erg/s/cm². Several noise model options are provided in noise_models/spectrograph_noise_models.py, including constant per-bin noise and a Poisson noise model that can read spectrograph files formatted for SNANA.
 
 .. note::
-   Spectra simulation can **only** be applied to spectra-level models. It will not work on bandflux-only models. 
+   Spectral simulations can **only** be run with spectra-level models. They will not work with bandflux-only models.
 
 For more details on simulating spectra, see :doc:`the spectrograph demo notebook <notebooks/pre_executed/spectrograph_demo>`.
 
@@ -154,10 +154,10 @@ See the :doc:`sampling positions demo notebook <notebooks/sampling_positions>` f
 Why does my light curve have multiple points at the same time?
 --------------------------------------------------------------------------------
 
-While this can legitimately happen if multiple surveys have the exact same MJD for an observation, it is more likely to be an artifact of per-CCD-level information. If the survey data is provided at the CCD level (such as with Rubin's DP1 CCD visit table) **and** no detector footprint is set, the code will estimate a circular footprint for each CCD. Points that lie near the edge of one CCD may also be picked up by another CCD. This can often be solved by setting the detector footprint for each CCD. See the :doc:`CCD-level ObsTables notebook <notebooks/ccd_obstables>` for more information.
+While this can legitimately happen if multiple surveys have the exact same MJD for an observation, it is more likely to be an artifact of CCD-level data. If the survey data is provided at the CCD level (such as with Rubin's DP1 CCD visit table) **and** no detector footprint is set, the code will estimate a circular footprint for each CCD. Points that lie near the edge of one CCD may also be picked up by another CCD. This can often be solved by setting the detector footprint for each CCD. See the :doc:`CCD-level ObsTables notebook <notebooks/ccd_obstables>` for more information.
 
 
 Is it possible to assign each model instance a UUID?
 --------------------------------------------------------------------------------
 
-Yes. You can add a UUID to each model instance by using the ``UUIDNode`` as a parameter in your model. This allows you to track a specific parameter state through significant post-processing. For an example, see the :doc:`Debugging Notebook <notebooks/debugging>`.
+Yes. You can add a UUID to each model instance by using the ``UUIDNode`` as a parameter in your model. This allows you to track a specific parameter state through subsequent post-processing. For an example, see the :doc:`Debugging Notebook <notebooks/debugging>`.

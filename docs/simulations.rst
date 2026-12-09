@@ -27,7 +27,7 @@ To perform a simulation that includes different populations of objects, the user
 simulate function multiple times--once for each population. The results can then be concatenated together
 to provide a full set of observations.
 
-For an overview of the package, we recommend starting with the notebooks in the "Getting Started" section of the :doc:`notebooks page <notebooks>`. The :doc:`glossary and index <glossary>` provides definitions of key terms, such as *GraphState*, *Node*, *Parameter*, *ParameterizedNode*, *BasePhysicalModel*, *BandfluxModel*, and *SEDModel*. It also provides links to relevant documentation throughout the package.
+For an overview of the package, we recommend starting with the notebooks in the "Getting Started" section of the :doc:`notebooks page <notebooks>`. The :doc:`glossary and index <glossary>` provide definitions of key terms, such as *GraphState*, *Node*, *Parameter*, *ParameterizedNode*, *BasePhysicalModel*, *BandfluxModel*, and *SEDModel*. They also provide links to relevant documentation throughout the package.
 
 Getting Started with a New Simulation
 -------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ When starting a new simulation there are a few key questions to ask (in this ord
 
 3. What effects do you want to apply to the light coming from this object? The answer to this question will determine which effect objects you create and add to the object.
 
-4. Under what conditions do you want to observe this object? What is your viewing cadence and instrument noise characteristics? In short, which survey are you using?
+4. Under what conditions do you want to observe this object? What are the viewing cadence and instrument noise characteristics? In short, which survey are you using?
 
 Defining a parameterized model 
 -------------------------------------------------------------------------------
@@ -68,7 +68,7 @@ LightCurveLynx also allows users to load and sample pre-generated light curves, 
 This allows users to simulate from populations of light curves that either come from real
 observations or from other modeling packages (such as SNANA).
 
-Finally users can create their own models. See the :doc:`custom models page <custom_models>` or the
+Finally, users can create their own models. See the :doc:`custom models page <custom_models>` or the
 :doc:`adding new model types notebook <notebooks/adding_models>` for more details.
 
 Parameterization
@@ -115,7 +115,7 @@ dive into nodes that sample positions from a survey footprint.
 Generating light curves
 -------------------------------------------------------------------------------
 
-Sample light curves for a population are generated with a multiple step process. First, the object's parameter DAG is sampled to get concrete values for each parameter in the model. This process operates by dynamically generating a value for each model parameter using the recipe provided. The resulting combination of realized parameters is called the graph state (and is stored in a ``GraphState`` object), because it represents the sampled state of the DAG.
+Sample light curves for a population are generated with a multistep process. First, the object's parameter DAG is sampled to get concrete values for each parameter in the model. This process operates by dynamically generating a value for each model parameter using the recipe provided. The resulting combination of realized parameters is called the graph state (and is stored in a ``GraphState`` object), because it represents the sampled state of the DAG.
 
 Next, the ``ObsTable`` is used to determine at what times and in which bands the object will be evaluated. These times and wavelengths are passed into the object's ``evaluate_sed()`` function (for spectral level models) or ``evaluate_bandfluxes()`` (for band flux level models) along with the graph state. These functions handle the mechanics of the simulation, such as applying redshifts to both the times and wavelengths and handling any requested extrapolations outside the model's valid time or wavelength range.
 
@@ -147,7 +147,7 @@ All models provide a helper function, ``evaluate_bandfluxes()``, that wraps the 
 
    An example of the evaluate_bandfluxes function
 
-In addition to being a convenient helper function for spectral models, generating the data at the band flux level allows certain models to skip spectral-level flux density generation. In particular, a ``BandfluxModel`` is a subclass of the ``PhysicalModel`` whose computation is only defined at the band flux level. An example of this approach is using models of empirically fit light curves, such as those from LCLIB. Since we do not have the underlying SEDs for these types of models, so we can only work with them at the band flux level. See the
+In addition to being a convenient helper function for spectral models, generating the data at the band flux level allows certain models to skip spectral-level flux density generation. In particular, a ``BandfluxModel`` is a subclass of the ``PhysicalModel`` whose computation is only defined at the band flux level. An example of this approach is using models of empirically fit light curves, such as those from LCLIB. Since we do not have the underlying SEDs for these types of models, we can only work with them at the band flux level. See the
 :doc:`lightcurve template model <notebooks/lightcurve_source_demo>` for an example of this type of model.
 
 .. note::
@@ -159,7 +159,7 @@ In addition to being a convenient helper function for spectral models, generatin
 Running a Full Simulation
 -------------------------------------------------------------------------------
 
-To run a full simulation, users call the ``simulate_lightcurves()`` function, which handles the parameter sampling, matching with ``ObsTable`` positions, the full density simulation (including effects), application of noise, etc. The function takes the model object to simulate, the number of samples to generate, and the survey information (``SurveyInfo``). It returns a nested pandas DataFrame as described in the  :doc:`Results and Output documentation page <results_and_output>`, which includes both the sampled parameters and the resulting light curves for each simulated object.
+To run a full simulation, users call the ``simulate_lightcurves()`` function, which handles the parameter sampling, matching with ``ObsTable`` positions, the full flux-density simulation (including effects), application of noise, etc. The function takes the model object to simulate, the number of samples to generate, and the survey information (``SurveyInfo``). It returns a nested pandas DataFrame as described in the :doc:`Results and Output documentation page <results_and_output>`, which includes both the sampled parameters and the resulting light curves for each simulated object.
 
 .. code-block:: python
 
@@ -167,7 +167,7 @@ To run a full simulation, users call the ``simulate_lightcurves()`` function, wh
 
 The ``simulate_lightcurves()`` function has many additional arguments to allow the user to control various aspects of the simulation. These include:
 
-* ``obs_time_window_offset`` and ``rest_time_window_offset`` which limit simulation to windows around the (observer and rest-frame respectively) t0 of the model. For some examples of this, see the :doc:`Basic SN Iqa <notebooks/simple_snia>`, :doc:`Mdwarf Flares <notebooks/mdwarf_flares>`, or :doc:`Redback <notebooks/pre_executed/redback_example>` notebooks.
+* ``obs_time_window_offset`` and ``rest_time_window_offset`` which limit the simulation to windows around the (observer and rest-frame respectively) t0 of the model. For some examples of this, see the :doc:`Basic SN Ia <notebooks/simple_snia>`, :doc:`Mdwarf Flares <notebooks/mdwarf_flares>`, or :doc:`Redback <notebooks/pre_executed/redback_example>` notebooks.
 * ``obstable_save_cols``, ``param_cols``, and ``save_full_filter_names`` which allow users to save additional context information about the simulation in the results.
 * ``output_file_path`` which allows users to save the results to a file instead of returning them directly.
 * ``executor``, ``batch_size``, and ``num_jobs`` which allow users to run the simulation in parallel. See the section on parallelization below for more details.
@@ -198,13 +198,13 @@ See our selection of :doc:`tutorial notebooks <notebooks>` for further examples.
 Controlling Randomness
 -------------------------------------------------------------------------------
 
-LightCurveLynx allows the user to control randomness by passing in a predefined random number generator to ``simulate_lightcurves()`` via the ``rng`` parameter. If the user provides a random number generator with a fixed seed, then the parameters sampled throughout the simulation are effectively predefined and identical between simulations.
+LightCurveLynx allows the user to control randomness by passing a NumPy random number generator to ``simulate_lightcurves()`` via the ``rng`` parameter. To reproduce a run, initialize a new generator with the same seed for each call.
 
 .. code-block:: python
 
     my_rng = np.random.default_rng(42)
 
-If the provided random number generator does not use a fixed seed (or no ``rng`` argument is provided), the parameters will vary from run to run.
+If no ``rng`` argument is provided, or a different seed is used, the parameters will generally vary from run to run. Results may also vary when the batch size changes; see the :doc:`randomness <randomness>` page for details.
 
 
 Simulating from Multiple Surveys
@@ -214,15 +214,15 @@ LightCurveLynx can simulate observations from multiple surveys in a single run b
 ``SurveyInfo`` objects to the ``simulate_lightcurves()`` function.
 The parameter space is sampled once for each simulated object, so the observations in each
 survey are consistent with respect to the parameterization. The times of observation and filters
-used are determined by each survey. And the bandflux is computed using that survey's passbands.
+used are determined by each survey, and the bandflux is computed using that survey's passbands.
 
-For an example see the :doc:`Simulating from Multiple Surveys notebook <notebooks/multiple_surveys>`.
+For an example, see the :doc:`Simulating from Multiple Surveys notebook <notebooks/multiple_surveys>`.
 
 
 Rerunning a Simulation with the Same Parameters
 -------------------------------------------------------------------------------
 
-The ``simulate_lightcurves()`` function takes a ``graph_state`` argument that allows you to pass in a previously generated ``GraphState`` object. If this argument is provided, the simulation will use the parameters from the provided ``GraphState`` instead of sampling new parameters. This approach can be used to rerun a simulation with different survey information or the sample survey information and different noise samples.
+The ``simulate_lightcurves()`` function takes a ``graph_state`` argument that allows you to pass in a previously generated ``GraphState`` object. If this argument is provided, the simulation will use the parameters from the provided ``GraphState`` instead of sampling new parameters. This approach can be used to rerun a simulation with different survey information or the same survey information and different noise samples.
 
 You can capture the state of the previous simulation from the "params" column in its results table:
 
@@ -232,7 +232,7 @@ You can capture the state of the previous simulation from the "params" column in
 
 You can see an example of this in the :doc:`multiple surveys demo notebook <notebooks/multiple_surveys>` or the :doc:`Resampling LCLIB notebook <notebooks/pre_executed/lclib_example>` where we rerun a simulation with the same parameters but different survey information.
 
-Note that if you want to produce exactly the same results, you can instead provide a random number generator with a fixed seed to the ``simulate_lightcurves()`` function. This will ensure that the same random numbers are used in the simulation for both parameter sampling and noise generation, resulting in identical outputs.
+To reproduce the exact same results, initialize a new random number generator with the same seed for each call and keep the simulation inputs and settings, including the batch size, unchanged. This repeats the random sequence used for parameter sampling and noise generation.
 
 
 Running in Parallel
@@ -254,7 +254,7 @@ The :doc:`parallelization notebook <notebooks/parallel_runs>` provides an exampl
 LightCurveLynx to run simulations in parallel including using dask and ray.
 
 .. note::
-   * At the minimum each machine will need to load a full copy of the data. For some executors (e.g. ``ProcessPoolExecutor``), the job loads one copy **per-batch**. Thus, these approaches can be extremely memory-intensive. For single-machine simulation, we suggest using the ``num_jobs`` parameter, which uses safe-shared memory.
+   * At a minimum, each machine will need to load a full copy of the data. For some executors (e.g. ``ProcessPoolExecutor``), the job loads one copy per batch. Thus, these approaches can be extremely memory-intensive. For single-machine simulation, we suggest using the ``num_jobs`` parameter, which uses safe-shared memory.
    * Not all sub-packages work with distributed computation yet. If you get an error about
      not being able to pickle an object, please let the LightCurveLynx team know so we can investigate.
    * Due to how the numbers are generated, the sampling will change when the batch size changes even if a seeded random number generator has been provided. See the :doc:`randomness <randomness>` page for more details.

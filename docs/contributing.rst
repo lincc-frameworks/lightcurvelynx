@@ -26,9 +26,9 @@ by creating a new GitHub issue.
 Create a branch
 -------------------------------------------------------------------------------
 
-It is preferable that you create a new branch with a name like 
-``issue/##/<short-description>``. GitHub makes it pretty easy to associate 
-branches and tickets, but it's nice when it's in the name.
+It is preferable to create a new branch with a name like
+``issue/##/<short-description>``. GitHub makes it easy to associate branches
+with issues, and including the issue number in the branch name is helpful.
 
 Set up a development environment
 -------------------------------------------------------------------------------
@@ -58,7 +58,7 @@ Notes:
    that a set of tests will be run prior to completing a local commit. For more
    information, see the Python Project Template documentation on
    `pre-commit <https://lincc-ppt.readthedocs.io/en/stable/practices/precommit.html>`__.
-3) Install ``pandoc`` allows you to verify that automatic rendering of Jupyter notebooks
+3) Installing ``pandoc`` allows you to verify that automatic rendering of Jupyter notebooks
    into documentation for ReadTheDocs works as expected. For more information, see
    the Python Project Template documentation on
    `Sphinx and Python Notebooks <https://lincc-ppt.readthedocs.io/en/stable/practices/sphinx.html#python-notebooks>`__.
@@ -76,13 +76,13 @@ Testing
 -------------------------------------------------------------------------------
 
 Please add or update unit tests for all changes made to the codebase. You can run
-unit tests locally simply with:
+unit tests locally with:
 
 .. code-block:: bash
 
     pytest
 
-If you're making changes to the sphinx documentation (anything under ``docs``),
+If you're making changes to the Sphinx documentation (anything under ``docs``),
 you can build the documentation locally with a command like:
 
 .. code-block:: bash
@@ -93,7 +93,7 @@ you can build the documentation locally with a command like:
 Create your PR
 -------------------------------------------------------------------------------
 
-Please use PR best practices, and get someone to review your code.
+Please use PR best practices and get someone to review your code.
 
 We have a suite of continuous integration tests that run on PR creation. Please
 follow the recommendations of the linter.
