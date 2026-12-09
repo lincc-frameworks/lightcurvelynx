@@ -8,7 +8,7 @@ Realistic light curve simulations are essential to many time-domain problems.
 Simulations are needed to evaluate observing strategy, characterize biases, 
 and test pipelines. LightCurveLynx aims to provide a flexible, scalable, and user-friendly time-domain simulation software with realistic effects and survey strategies.
 
-For an introduction to the package see our recent `LINCC Frameworks Tech Talk on YouTube <https://www.youtube.com/watch?reload=9&v=H0HqXD2iS94>`__.
+For an introduction to the package, see our recent `LINCC Frameworks Tech Talk on YouTube <https://www.youtube.com/watch?reload=9&v=H0HqXD2iS94>`__.
 
 .. figure:: _static/lightcurvelynx-intro.png
    :class: no-scaled-link
@@ -41,7 +41,7 @@ In addition to built-in and user-defined models, LightCurveLynx is designed to b
 many excellent existing modeling packages. Wrappers are provided for popular packages including:
 
 * `BAGLE <https://github.com/MovingUniverseLab/BAGLE_Microlensing>`__ - a package for gravitational microlensing events modelling (:doc:`example <notebooks/pre_executed/wrapping_bagle>`).
-* `bayesn <https://github.com/bayesn/bayesn>`__ - A package for hierarchical modeling of a Type Ia supernova (:doc:`example <notebooks/pre_executed/bayeSN_example>`).
+* `bayesn <https://github.com/bayesn/bayesn>`__ - a package for hierarchical modeling of a Type Ia supernova (:doc:`example <notebooks/pre_executed/bayeSN_example>`).
 * `MOSFiT <https://github.com/guillochon/MOSFiT>`__ - A package of semi-analytic models for a wide range of transients, including superluminous supernovae, kilonovae and tidal disruption events.
 * `PyLIMA <https://github.com/ebachelet/pyLIMA>`__ - A package for flexible micro-lensing event simulations (:doc:`example <notebooks/pre_executed/pylima_example>`).
 * `redback <https://github.com/nikhil-sarin/redback>`__ - A package for simulating and fitting a range of cosmological phenomena (:doc:`example <notebooks/pre_executed/redback_example>`).
@@ -53,7 +53,7 @@ LightCurveLynx also allows users to load and sample pre-generated light curves, 
 ``LCLIB`` (:doc:`example <notebooks/pre_executed/lclib_example>`) and
 ``SIMSED`` (:doc:`example <notebooks/pre_executed/snana_example>`) formats used by SNANA.
 
-For an overview of the package, we recommend starting with the notebooks in the "Getting Started" section of the :doc:`notebooks page <notebooks>`. The :doc:`glossary and index <glossary>` provides definitions of key terms, such as *GraphState*, *Node*, *Parameter*, *ParameterizedNode*, *BasePhysicalModel*, *BandfluxModel*, and *SEDModel*. It also provides links to relevant documentation throughout the package.
+For an overview of the package, we recommend starting with the notebooks in the "Getting Started" section of the :doc:`notebooks page <notebooks>`. The :doc:`glossary and index <glossary>` provide definitions of key terms, such as *GraphState*, *Node*, *Parameter*, *ParameterizedNode*, *BasePhysicalModel*, *BandfluxModel*, and *SEDModel*. They also provide links to relevant documentation throughout the package.
 
 The `full source code <https://github.com/lincc-frameworks/lightcurvelynx>`__ is available on GitHub.
 
@@ -94,9 +94,9 @@ You can install LightCurveLynx from PyPI with pip or from conda-forge with conda
          conda install conda-forge::lightcurvelynx
 
 Since LightCurveLynx relies on a large number of existing packages, not all of the packages
-are installed in the default configuration. For example the microlensing (`VBMicrolensing`) and
+are installed in the default configuration. For example, the microlensing (`VBMicrolensing`) and
 pzflow (`pzflow`) packages are not included by default. You can
-install most of the optional depenencies with the "all" extra:
+install most of the optional dependencies with the "all" extra:
 
 .. tab-set::
    :sync-group: packagemanager
@@ -124,13 +124,13 @@ Example Usage
 
 See our selection of :doc:`tutorial notebooks <notebooks>` for usage examples.
 We recommend starting with the :doc:`introduction notebook <notebooks/introduction>`
-to get a high level overview.
+to get a high-level overview.
 
 
 Running LightCurveLynx in a Jupyter Notebook
 -------------------------------------------------------------------------------
 
-Note that to run the LightCurveLynx within a notebook, your notebook kernel will need to have LightCurveLynx installed.
+Note that to run LightCurveLynx within a notebook, your notebook kernel will need to have LightCurveLynx installed.
 If you are using JupyterLab, you can install the kernel with the following commands
 (using the Terminal program):
 

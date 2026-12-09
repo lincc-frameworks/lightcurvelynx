@@ -20,7 +20,7 @@ of the LightCurveLynx package and how to use it.
 Technical Details
 -----------------------------------------------------------------------------------------
 
-The following notebooks provide more in-depth technical deep dives into specific 
+The following notebooks provide in-depth technical deep dives into specific
 features and models of the LightCurveLynx package.
 
 .. toctree::
@@ -28,7 +28,7 @@ features and models of the LightCurveLynx package.
 
     Using Rubin OpSims in Simulations <notebooks/opsim_notebook>
     Using Rubin CCD Visit Table in Simulations <notebooks/pre_executed/rubin_ccdvisit>
-    CCD Level Obstables <notebooks/ccd_obstables>
+    CCD-Level ObsTables <notebooks/ccd_obstables>
     Sampling Object Positions <notebooks/sampling_positions>
     Passband Demo <notebooks/passband-demo>
     Simulating Spectra <notebooks/pre_executed/spectrograph_demo>
@@ -62,7 +62,7 @@ Example Simulations
 -----------------------------------------------------------------------------------------
 
 The following notebooks provide example simulations using the LightCurveLynx package (listed
-in roughly alphabetical order of simulation package or simulation type).
+in roughly alphabetical order by simulation package or simulation type).
 
 .. toctree::
     :maxdepth: 1
