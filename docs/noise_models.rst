@@ -146,7 +146,7 @@ The model extracts reference magnitudes, exposure times, zero points, and sky no
     from lightcurvelynx.noise_models.spectrograph_noise_models import PoissonSpectrographNoiseModel
 
     noise_model = PoissonSpectrographNoiseModel(
-        snana_file="spectrograph.config",
+        snana_file="spectrograph.dat",
         compute_smear=True,
         allow_texpose_extrapolation=False,
     )
