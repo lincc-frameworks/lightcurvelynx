@@ -111,6 +111,25 @@ def test_mdwarf_flare_model_with_assigned_inputs():
     assert fluxes.shape == (201, 4000)
 
 
+def test_mdwarf_flare_model_with_bad_inputs():
+    """
+    Test that we fail creation if we don't provide the correct parameters to the model.
+    """
+    # Try droppping each of the required parameters (either all 4 should be None or
+    # all 4 should be provided).
+    required_params = {
+        "flare_amplitude": 0.03,
+        "flare_fwhm": 0.1,
+        "star_radius": 0.09 * u.R_sun.to(u.cm),
+        "star_temp": 4000,
+    }
+    for param in required_params:
+        params_copy = required_params.copy()
+        params_copy.pop(param)
+        with pytest.raises(ValueError):
+            MDwarfFlareModel(t0=10, **params_copy)
+
+
 def test_mdwarf_flare_model_parameter_sampling():
     """Test the sampling from parameter distributions for MDwarfFlareModel objects."""
     if not check_connect_to_svo():

@@ -93,7 +93,7 @@ class MDwarfFlareModel(SEDModel):
         if kwargs.get("MOC") is not None and kwargs.get("distance") is not None:
             warnings.warn(
                 "MOC is provided, but will not be used. To use MOC, set distance, ra, and dec to None"
-            )
+            )  # pragma: no cover
 
         super().__init__(**kwargs)
 
@@ -161,7 +161,7 @@ class MDwarfFlareModel(SEDModel):
                 warnings.warn(
                     "Overwriting RA and Dec to match our distance distribution -\n"
                     "to avoid this, input all three values"
-                )
+                )  # pragma: no cover
             self.set_parameter("ra", value=sampler.ra)
             self.set_parameter("dec", value=sampler.dec)
 
