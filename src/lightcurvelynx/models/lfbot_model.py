@@ -3,7 +3,7 @@ import warnings
 import numpy as np
 from astropy import constants as const
 from astropy import units as u
-from citation_compass import cite_function
+from citation_compass import CiteClass
 from scipy.integrate import solve_ivp
 
 from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
@@ -13,9 +13,8 @@ from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
 
 
-class LFBOTModel(SEDModel):
-    """LFBOT model
-    A Luminous Fast Blue Optical Transient (LFBOT) Model.
+class LFBOTModel(SEDModel, CiteClass):
+    """A Luminous Fast Blue Optical Transient (LFBOT) Model.
 
     The time evolution of the LFBOT is as modeled in Metzger 2022,
     which models a LFBOT as a merger between a Wolf-Rayet star
@@ -49,13 +48,11 @@ class LFBOTModel(SEDModel):
     Parameters
     ----------
     WR_mass : parameter, optional
-        The mass of the Wolf-Rayet progenitor in solar masses
-        If not provided, uniform-randomly sampled from the range
-        10-40 solar masses.
+        The mass of the Wolf-Rayet progenitor in solar masses. If not provided,
+        uniform-randomly sampled from the range 10-40 solar masses.
     BH_mass : parameter, optional
-        The mass of the black hole progenitor in solar masses
-        If not provided, uniform-randomly sampled from the range
-        1-20 solar masses.
+        The mass of the black hole progenitor in solar masses. If not provided,
+        uniform-randomly sampled from the range 1-20 solar masses.
     alpha : parameter, optional
         The effective viscosity of the accretion disk.
         Defaults to 0.03.
@@ -71,29 +68,24 @@ class LFBOTModel(SEDModel):
         in E_acc ~ eta*M_acc*c^2
         Defaults to 0.03.
     Mslow: parameter, optional
-        The mass of the slow-moving equatorial outflow
-        in solar masses.
+        The mass of the slow-moving equatorial outflow in solar masses.
         Defaults to 9.8 solar mass.
     vslow: parameter, optional
-        The speed of the slow-moving equatorial outflow
-        in cm/s
+        The speed of the slow-moving equatorial outflow in cm/s
         Defaults to 3.0e8 cm/s.
     kap_slow: parameter, optional
-        The opacity of the slow-moving equatorial outflow
-        in cm^2/g
+        The opacity of the slow-moving equatorial outflow in cm^2/g
         Defaults to 0.03 cm^2/g.
     Mfast: parameter, optional
-        The mass of the fast-moving polar outflow
-        in solar masses, constrained to be less than
-        or equal to 1 solar mass.
+        The mass of the fast-moving polar outflow in solar masses,
+        constrained to be less than or equal to 1 solar mass.
         Defaults to 0.1 solar mass.
     vfast: parameter, optional
-        The speed of the fast-moving polar outflow
-        as a fraction of the speed of light
+        The speed of the fast-moving polar outflow as a fraction of
+        the speed of light.
         Defaults to 0.2.
     kap_fast: parameter, optional
-        The opacity of the fast-moving polar outflow
-        in cm^2/g.
+        The opacity of the fast-moving polar outflow in cm^2/g.
         Defaults to 0.2 cm^2/g.
     phi0: parameter, optional
         Solid angle fraction of the slow outflow.
@@ -101,6 +93,10 @@ class LFBOTModel(SEDModel):
     N_orb: parameter, optional
         Number of orbits before merger.
         Defaults to 30.
+
+    References
+    ----------
+    Brian D. Metzger (2022) DOI: 10.3847/1538-4357/ac6d59
     """
 
     def __init__(
@@ -169,7 +165,7 @@ class LFBOTModel(SEDModel):
                 warnings.warn(
                     "Overwriting RA and Dec to match our distance distribution - \
                             \nto avoid this, input all three values"
-                )
+                )  # pragma: no cover
             self.set_parameter("ra", value=sampler.ra)
             self.set_parameter("dec", value=sampler.dec)
 
@@ -192,7 +188,6 @@ class LFBOTModel(SEDModel):
         """
         return 0
 
-    @cite_function
     def _lum_acc(self, t, state):
         """
         The equation describing the luminosity of the fast-outflow disk
@@ -209,12 +204,7 @@ class LFBOTModel(SEDModel):
         Returns
         -------
         L_acc : float
-            The luminosity from the fast outflow at time t,
-            ergs/s
-
-        References
-        -----------
-        Brian D. Metzger (2022) DOI: 10.3847/1538-4357/ac6d59
+            The luminosity from the fast outflow at time t in ergs/s
         """
         params = self.get_local_params(state)
         Rd0 = 2.6 * params["WR_R"] * const.R_sun.cgs.value / 2
@@ -233,7 +223,6 @@ class LFBOTModel(SEDModel):
         L_acc = L_acc0 * np.exp(-((tt / t_visc0) ** 0.28))
         return L_acc
 
-    @cite_function
     def _lum_shock(self, t, state):
         """
         The equation describing the luminosity from the shock interaction of
@@ -252,10 +241,6 @@ class LFBOTModel(SEDModel):
         L_sh : float
             The luminosity from the shock interaction at time t,
             ergs/s
-
-        References
-        -----------
-        Brian D. Metzger (2022) DOI: 10.3847/1538-4357/ac6d59
         """
         params = self.get_local_params(state)
 
@@ -334,7 +319,6 @@ class LFBOTModel(SEDModel):
         dE_pol = -E_pol / t - Lopt_rep + Lth
         return [t * dE_eq, t * dE_pol]
 
-    @cite_function
     def _fbot_luminosity(self, times, state):
         """
         Calculates FBOT luminosity by solving differential equation described
@@ -356,10 +340,6 @@ class LFBOTModel(SEDModel):
         [L_slow, L_fast] : list
             Contains the lists of luminosities of the slow and fast outflow.
             ergs/s
-
-        References
-        -----------
-        Brian D. Metzger (2022) DOI: 10.3847/1538-4357/ac6d59
         """
         params = self.get_local_params(state)
         sol = solve_ivp(

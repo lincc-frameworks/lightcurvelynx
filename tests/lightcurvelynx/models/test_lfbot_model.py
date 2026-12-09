@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from astropy import constants as const
 from astropy.cosmology import Planck18
+from citation_compass import find_in_citations
 
 from lightcurvelynx.models.lfbot_model import LFBOTModel
 
@@ -106,6 +107,10 @@ def test_lfbot_model_parameter_sampling():
     # vfast - make sure it is a fraction
     assert state["model"]["vfast"] < 1
     assert state["model"]["vfast"] > 0
+
+    # Check that the citations include Metzger 2022
+    citations = find_in_citations(model)
+    assert any("Metzger 2022" in c for c in citations)
 
 
 def test_lfbot_flare_model_warnings():
