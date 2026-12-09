@@ -65,6 +65,7 @@ def test_lfbot_model_with_assigned_inputs():
     assert not check_if_monotonic(Ls[0])
     assert not check_if_monotonic(Ls[1])
 
+    Ls = np.maximum(Ls, 1e-30)
     T_slow = (Ls[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
     T_fast = (Ls[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
 
