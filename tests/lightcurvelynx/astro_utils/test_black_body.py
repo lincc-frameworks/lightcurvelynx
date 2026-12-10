@@ -105,6 +105,14 @@ def test_eval_blackbody_temp_array():
         eval_blackbody_aa_k(sq_data, waves)
     with pytest.raises(ValueError):
         eval_blackbody_aa_k(temps, sq_data)
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(np.array([]), waves)
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(np.array([[]]), waves)
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(temps, np.array([]))
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(temps, np.array([[]]))
 
     # We fail with a negative temperatures or wavelengths.
     with pytest.raises(ValueError):

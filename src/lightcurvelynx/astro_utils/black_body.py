@@ -92,8 +92,13 @@ def eval_blackbody_aa_k(temp, wave):
         raise ValueError("Wavelength array must be 1D or 2D with shape (1, N).")
 
     # Add basic validation for input parameters.
+    if temp.size == 0:
+        raise ValueError("At least one temperature must be provided.")
     if np.any(temp < 0):
         raise ValueError("Temperature must be >= 0.")
+
+    if wave.size == 0:
+        raise ValueError("At least one wavelength must be provided.")
     if np.any(wave <= 0):
         raise ValueError("Wavelengths must be positive.")
 
