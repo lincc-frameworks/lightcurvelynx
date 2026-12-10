@@ -1,3 +1,4 @@
+import importlib.util
 import zipfile
 
 import numpy as np
@@ -96,6 +97,7 @@ def test_kasen_matches_regular_grid_interpolator(kasen_data_dir):
         "a5e11",
         viewing_angle=90.0,
         t0=0.0,
+        sed_baseline="no",  # Arnett (and redback) not needed for this test.
         wave_smoothing_aa=None,
         time_smoothing=None,
         data_dir=kasen_data_dir,
@@ -115,6 +117,9 @@ def test_kasen_matches_regular_grid_interpolator(kasen_data_dir):
 @pytest.mark.parametrize("wave_smoothing_aa", [100.0, 500.0])
 def test_kasen_wave_smoothing_conserves_energy(kasen_data_dir, wave_smoothing_aa):
     """Test that the wavelength smoothing changes the grid but conserves the energy at every angle."""
+    if importlib.util.find_spec("redback") is None:
+        pytest.skip("redback is not installed, skipping test.")
+
     raw = KasenIaCompanionModel(
         "a2e13", t0=0.0, wave_smoothing_aa=None, time_smoothing=None, data_dir=kasen_data_dir
     )
@@ -128,6 +133,9 @@ def test_kasen_wave_smoothing_conserves_energy(kasen_data_dir, wave_smoothing_aa
 
 def test_kasen_time_smoothing():
     """Test the Gaussian time smoothing, zero-padded at both ends of the grid."""
+    if importlib.util.find_spec("redback") is None:
+        pytest.skip("redback is not installed, skipping test.")
+
     times = np.arange(0.05, 10.0, 0.1)
     waves = np.array([4000.0, 4100.0])
     sigma = 0.5  # days
@@ -158,6 +166,9 @@ def test_kasen_time_smoothing():
 
 def test_kasen_compute_sed(kasen_data_dir):
     """Test that the SED adds the Kasen excess over the largest angle at the distance to the Arnett model."""
+    if importlib.util.find_spec("redback") is None:
+        pytest.skip("redback is not installed, skipping test.")
+
     t0 = 60000.0
     distance = 1.0e6  # pc
     model = KasenIaCompanionModel(
@@ -238,6 +249,9 @@ def test_kasen_no_baseline(kasen_data_dir, monkeypatch):
 
 def test_kasen_arnett_sed(kasen_data_dir):
     """Test that the Arnett SED integrates to the redback bolometric luminosity at the distance."""
+    if importlib.util.find_spec("redback") is None:
+        pytest.skip("redback is not installed, skipping test.")
+
     distance = 1.0e6  # pc
     model = KasenIaCompanionModel(
         "a2e13", t0=0.0, distance=distance, nickel_mass=0.5, temperature_floor=5000.0, data_dir=kasen_data_dir
@@ -271,6 +285,9 @@ def test_kasen_arnett_sed(kasen_data_dir):
 
 def test_kasen_invalid(kasen_data_dir):
     """Test that we raise errors for invalid inputs."""
+    if importlib.util.find_spec("redback") is None:
+        pytest.skip("redback is not installed, skipping test.")
+
     with pytest.raises(ValueError):
         _ = KasenIaCompanionModel("a2e13", viewing_angle=90.0, distance=10.0, data_dir=kasen_data_dir)
     with pytest.raises(ValueError):
