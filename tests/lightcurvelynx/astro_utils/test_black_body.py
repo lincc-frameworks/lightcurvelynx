@@ -1,3 +1,5 @@
+import warnings
+
 import astropy.constants as const
 import numpy as np
 import pytest
@@ -16,9 +18,9 @@ def test_eval_blackbody(temp):
     """Test that eval_blackbody function returns the same values as we would
     get from astropy's BlackBody class.
     """
-    waves = np.linspace(1000, 10000, 101)
+    waves = np.linspace(1000, 12000, 201)
 
-    # Compute astropy's version of the SED.
+    # Compute AstroPy's version of the SED.
     bb = BlackBody(temperature=temp * u.K)
     sed_astropy = bb(waves * u.AA)
 
@@ -30,12 +32,32 @@ def test_eval_blackbody(temp):
 
 
 def test_eval_blackbody_zero_temp():
-    """Test that eval_blackbody function returns 0.0 for all wavelenths at zero temperature."""
+    """Test that eval_blackbody function returns 0.0 for all wavelengths at 0K."""
     waves = np.linspace(1000, 10000, 101)
 
     # Compute our custom implementation of the SED.
     sed_custom = eval_blackbody_aa_k(0.0, waves)
-    assert np.allclose(sed_custom, 0.0, rtol=1e-6)
+    assert np.allclose(sed_custom, 0.0, rtol=1e-8)
+
+
+@pytest.mark.parametrize("temp", [0.01, 0.1, 1.0, 10.0, 100.0])
+def test_eval_blackbody_low_temp(temp):
+    """Test that eval_blackbody function returns the same values as we would
+    get from AstroPy's BlackBody class with very low temperatures (0.01 to 100.0 K)
+    """
+    # At low but non-zero temperature, the SED should be very small but
+    # not exactly zero.
+    waves = np.linspace(1100, 9000, 101)
+    sed_custom_low = eval_blackbody_aa_k(temp, waves)
+    assert np.all(sed_custom_low >= 0.0)
+
+    # Compute AstroPy's version of the SED for comparison. AstroPy will throw a
+    # warning for the computation, so we catch that.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        bb = BlackBody(temperature=temp * u.K)
+        sed_astropy = bb(waves * u.AA)
+        assert np.allclose(sed_custom_low, sed_astropy.value, rtol=1e-6)
 
 
 def test_eval_blackbody_invalid_inputs():
@@ -44,6 +66,51 @@ def test_eval_blackbody_invalid_inputs():
         eval_blackbody_aa_k(-100, np.array([1000]))
     with pytest.raises(ValueError):
         eval_blackbody_aa_k(5000, np.array([-1000]))
+
+
+def test_eval_blackbody_temp_array():
+    """Test that eval_blackbody function returns the same values as we would
+    get from astropy's BlackBody class when given an array of temperatures.
+    """
+    waves = np.linspace(1000, 10000, 101)
+    temps = np.array([1000, 3100, 5500, 9000])
+
+    # Compute astropy's version of the SED. For arrays of temperatures,
+    # Astropy's Blackbody model requires both inputs to be 2D arrays, with
+    # temperature a (T x 1) array and wavelengths to be a (1 x N) array,
+    # for broadcasting.
+    bb = BlackBody(temperature=np.expand_dims(temps, axis=1) * u.K)
+    sed_astropy = bb(np.expand_dims(waves, axis=0) * u.AA)
+    assert sed_astropy.shape == (len(temps), len(waves))
+
+    # Compute our custom implementation of the SED. We can take 1D or 2D
+    # arrays for both temperatures and wavelengths.
+    sed_custom = eval_blackbody_aa_k(temps, waves)
+    assert sed_custom.shape == (len(temps), len(waves))
+
+    # Compare the two SEDs.
+    assert np.allclose(sed_custom, sed_astropy.value, rtol=1e-6)
+
+    # We can pass the same 2D arrays as we did for AstroPy's BlackBody model.
+    sed_custom_2d = eval_blackbody_aa_k(
+        np.expand_dims(temps, axis=1),
+        np.expand_dims(waves, axis=0),
+    )
+    assert sed_custom_2d.shape == (len(temps), len(waves))
+    assert np.allclose(sed_custom_2d, sed_astropy.value, rtol=1e-6)
+
+    # We fail on invalid temperature array shapes.
+    sq_data = np.array([[1000, 2000], [1000, 2000]])
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(sq_data, waves)
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(temps, sq_data)
+
+    # We fail with a negative temperatures or wavelengths.
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(np.array([-100, 10.0]), waves)
+    with pytest.raises(ValueError):
+        eval_blackbody_aa_k(temps, np.array([-100, 1000]))
 
 
 def test_bolometric_luminosity():
