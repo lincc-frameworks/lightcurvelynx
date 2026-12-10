@@ -327,7 +327,8 @@ class LFBOTModel(SEDModel, CiteClass):
         Parameters
         ----------
         times : 1-d numpy.ndarray
-            The times at which to evaluate the luminosity, seconds
+            The times at which to evaluate the luminosity, seconds.
+            This is times since t0.
 
         state : GraphState
             An object mapping graph parameters to their values.
@@ -342,9 +343,7 @@ class LFBOTModel(SEDModel, CiteClass):
             ergs/s
         """
         params = self.get_local_params(state)
-        starttime = min(params["t0"] * 86400.0, times[0])
-        if starttime == 0:
-            starttime = 1e-9  # avoid taking the log of 0
+        starttime = min(1e-9, times[0])  # avoid taking the log of 0
         sol = solve_ivp(
             self._rhs,
             [np.log(starttime), np.log(times[-1])],
