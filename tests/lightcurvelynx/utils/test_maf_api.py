@@ -1,4 +1,8 @@
+import tempfile
+from pathlib import Path
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from lightcurvelynx.astro_utils.mag_flux import mag2flux
@@ -109,8 +113,35 @@ def test_execute_maf_query():
     state1 = toy_model2.sample_parameters(num_samples=1)
     result1, _ = execute_maf_query(toy_model2, maf_query_data, graph_state=state1)
     result2, _ = execute_maf_query(toy_model2, maf_query_data, graph_state=state1)
+    assert len(result1) == 4
     assert np.allclose(result1["flux_perfect"], result2["flux_perfect"])
     assert not np.allclose(result1["flux"], result2["flux"])
+
+    # We can write a file and load it back in.
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output_file_path = Path(tmpdir) / "result.parquet"
+        result2, params = execute_maf_query(
+            toy_model2,
+            maf_query_data,
+            graph_state=state1,
+            output_file_path=output_file_path,
+        )
+
+        # The file exists, but we have returned the resulting light curve(s)
+        # in DataFrame with the correct columns.
+        assert output_file_path.exists()
+        assert isinstance(result2, pd.DataFrame)
+        assert len(result2) == 4
+        assert "mjd" in result2.columns
+        assert "flux_perfect" in result2.columns
+        assert "flux" in result2.columns
+        assert "fluxerr" in result2.columns
+        assert "filter" in result2.columns
+
+    # We fail if we try to use a graph state with more than one sample.
+    state3 = toy_model2.sample_parameters(num_samples=3)
+    with pytest.raises(ValueError, match="The graph_state must have exactly one sample."):
+        execute_maf_query(toy_model2, maf_query_data, graph_state=state3)
 
 
 def test_execute_maf_query_empty_table():

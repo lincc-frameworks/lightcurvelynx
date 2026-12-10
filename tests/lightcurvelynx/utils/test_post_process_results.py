@@ -14,6 +14,7 @@ from lightcurvelynx.utils.post_process_results import (
     concat_results,
     lightcurve_compute_mag,
     lightcurve_compute_snr,
+    load_results_from_files,
     results_append_obstable_data,
     results_append_param_as_col,
     results_augment_lightcurves,
@@ -124,8 +125,17 @@ def test_concat_results_all_empty_lightcurves():
 
 def test_concat_results_empty():
     """Test the concat_results function on an empty list."""
-    with pytest.raises(ValueError, match="The results list is empty."):
+    with pytest.raises(
+        ValueError,
+        match="The results need to be provided in a non-empty list.",
+    ):
         concat_results([])
+
+    with pytest.raises(
+        ValueError,
+        match="The results need to be provided in a non-empty list.",
+    ):
+        concat_results("direct_path")
 
 
 def test_concat_results_single():
@@ -153,6 +163,79 @@ def test_concat_results_single():
     results = concat_results([res1])
     assert len(results) == 3
     assert results.columns.tolist() == ["id", "ra", "dec", "nobs", "z", "lightcurve"]
+
+
+def test_load_results_from_files():
+    """Test that we can load >=1 result from files."""
+    # Create two NestedFrames to concatenate.
+    outer_dict_1 = {
+        "id": [0, 1, 2],
+        "ra": [10.0, 20.0, 30.0],
+        "dec": [-10.0, 0.0, 10.0],
+        "nobs": [3, 2, 1],
+        "z": [0.1, 0.2, 0.3],
+    }
+    inner_dict_1 = {
+        "mjd": [59000, 59001, 59002, 59000, 59001, 59000],
+        "flux": [10.0, 12.0, 11.0, 15.0, 14.0, 13.0],
+        "fluxerr": [1.0, 1.0, 1.0, 1.5, 1.5, 1.0],
+        "filter": ["g", "r", "i", "g", "r", "i"],
+    }
+    nested_inds_1 = [0, 0, 0, 1, 1, 2]
+    res1 = NestedFrame(data=outer_dict_1, index=[0, 1, 2])
+    nested_1 = pd.DataFrame(data=inner_dict_1, index=nested_inds_1)
+    res1 = res1.join_nested(nested_1, "lightcurve")
+
+    outer_dict_2 = {
+        "id": [3, 4],
+        "ra": [40.0, 50.0],
+        "dec": [-40.0, -50.0],
+        "nobs": [1, 2],
+        "z": [0.4, 0.5],
+    }
+    inner_dict_2 = {
+        "mjd": [59000, 59001, 59001],
+        "flux": [20.0, 22.0, 21.0],
+        "fluxerr": [2.0, 2.0, 2.0],
+        "filter": ["g", "r", "i"],
+    }
+    nested_inds_2 = [0, 1, 1]
+    res2 = NestedFrame(data=outer_dict_2, index=[0, 1])
+    nested_2 = pd.DataFrame(data=inner_dict_2, index=nested_inds_2)
+    res2 = res2.join_nested(nested_2, "lightcurve")
+
+    expected_cols = set(["id", "ra", "dec", "nobs", "z", "lightcurve"])
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        file_path1 = Path(tmpdir) / "res1.parquet"
+        res1.to_parquet(file_path1)
+
+        file_path2 = Path(tmpdir) / "res2.parquet"
+        res2.to_parquet(file_path2)
+
+        # We can load a single file.
+        results = load_results_from_files(file_path1)
+        assert len(results) == 3
+        assert expected_cols.issubset(set(results.columns.tolist()))
+
+        # Load the combined results from both files.
+        results = load_results_from_files([file_path1, file_path2])
+        assert len(results) == 5
+        assert expected_cols.issubset(set(results.columns.tolist()))
+
+        # Check the outer columns.
+        assert results["id"].tolist() == [0, 1, 2, 3, 4]
+        assert np.array_equal(results["ra"], [10.0, 20.0, 30.0, 40.0, 50.0])
+        assert np.array_equal(results["dec"], [-10.0, 0.0, 10.0, -40.0, -50.0])
+        assert np.array_equal(results["z"], [0.1, 0.2, 0.3, 0.4, 0.5])
+
+        # Check one of the inner columns.
+        assert results["lightcurve"].nest.columns == ["mjd", "flux", "fluxerr", "filter"]
+        assert np.allclose(results["lightcurve"][0]["flux"], [10.0, 12.0, 11.0])
+        assert np.allclose(results["lightcurve"][1]["flux"], [15.0, 14.0])
+        assert np.allclose(results["lightcurve"][2]["flux"], [13.0])
+        assert np.allclose(results["lightcurve"][3]["flux"], [20.0])
+        assert np.allclose(results["lightcurve"][4]["flux"], [22.0, 21.0])
 
 
 def test_results_append_param_as_col():

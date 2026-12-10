@@ -90,7 +90,7 @@ class MDwarfFlareModel(SEDModel):
                 "and cosmology. This may not match the expected distribution for "
                 "Galactic m-dwarf flares."
             )
-        if kwargs.get("MOC") is not None and kwargs.get("distance") is not None:
+        if MOC is not None and kwargs.get("distance") is not None:
             warnings.warn(
                 "MOC is provided, but will not be used. To use MOC, set distance, ra, and dec to None"
             )  # pragma: no cover
@@ -421,7 +421,7 @@ class MDwarfFlareModel(SEDModel):
 
         total_no_distance = q_no_distance[None, :] + flux_flare_no_distance  # erg/s/AA, no D yet
         distance = params["distance"]
-        if distance is None or distance < 0.0 or np.isnan(distance):
+        if distance is None or distance <= 0.0 or np.isnan(distance):
             raise ValueError(f"Invalid distance: {distance}.")  # pragma: no cover
         if not isinstance(distance, u.Quantity):
             distance = distance * u.parsec

@@ -2,11 +2,12 @@
 columns and filtering on those columns."""
 
 import warnings
+from pathlib import Path
 
 import numpy as np
 import numpy.ma as ma
 import pandas as pd
-from nested_pandas import NestedFrame
+from nested_pandas import NestedFrame, read_parquet
 
 from lightcurvelynx.astro_utils.mag_flux import flux2mag
 from lightcurvelynx.obstable.obs_table import ObsTable
@@ -26,12 +27,14 @@ def concat_results(results_list):
     nested_pandas.NestedFrame
         The concatenated DataFrame.
     """
-    # If the list is empty, throw an error.
-    if not results_list:
-        raise ValueError("The results list is empty.")
+    # If the list is empty (or not a list), throw an error.
+    if not results_list or not isinstance(results_list, list):
+        raise ValueError("The results need to be provided in a non-empty list.")
 
-    # If there is only one result, return it directly.
-    if len(results_list) == 1:
+    # If there is only one results and it is a DataFrame, return it directly.
+    # This shortcut avoids unnecessary concatenation when there is only
+    # one in-memory result.
+    if len(results_list) == 1 and isinstance(results_list[0], NestedFrame):
         return results_list[0]
 
     # A result where no object matched any observation has its nested columns built from
@@ -67,6 +70,39 @@ def concat_results(results_list):
         if "id" in result.columns:
             result["id"] = np.arange(len(result))
         return result
+
+
+def load_results_from_files(result_files):
+    """Load results from a path or a list of file paths into a single
+    NestedFrame. Automatically compiles results written as multiple files.
+
+    Parameters
+    ----------
+    result_files : str, Path, list of str or Path
+        The path or list of file paths to load.
+
+    Returns
+    -------
+    results : nested_pandas.NestedFrame
+        The loaded result data (concatenated if multiple files were provided).
+    """
+    if isinstance(result_files, (str, Path)):
+        # Handle the single file or Path.
+        return read_parquet(result_files)
+    elif not isinstance(result_files, list):
+        raise ValueError(
+            "Unexpected type for result_files. Must be str, Path, or list of str/Path. "
+            f"Got type: {type(result_files)}"
+        )  # pragma: no cover
+
+    # Load each result file into a NestedFrame.
+    loaded_results = []
+    for res in result_files:
+        if isinstance(res, str | Path):
+            loaded_results.append(read_parquet(res))
+        else:
+            raise ValueError(f"Invalid result file type: {type(res)}")  # pragma: no cover
+    return concat_results(loaded_results)
 
 
 def results_drop_empty(results):

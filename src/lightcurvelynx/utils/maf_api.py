@@ -12,6 +12,7 @@ from lightcurvelynx.noise_models.base_noise_models import PoissonFluxNoiseModel
 from lightcurvelynx.obstable.opsim import OpSim
 from lightcurvelynx.simulate import simulate_lightcurves
 from lightcurvelynx.survey_info import SurveyInfo
+from lightcurvelynx.utils.post_process_results import load_results_from_files
 
 # "Global" caches that are only initialized for the MAF query path.
 _CACHED_MAF_QUERY_PASSBANDS = None
@@ -149,6 +150,8 @@ def execute_maf_query(
     # If the model has not been sampled, do that first.
     if graph_state is None:
         graph_state = model.sample_parameters(num_samples=1, rng_info=rng_info)
+    if graph_state.num_samples != 1:
+        raise ValueError("The graph_state must have exactly one sample.")
 
     # If the noise model is not explicitly given, use the (cached) default.
     if noise_model is None:
@@ -188,4 +191,11 @@ def execute_maf_query(
         graph_state=graph_state,
         **kwargs,
     )
+
+    # If the simulation wrote to files, the simulator only returns a list
+    # of files paths. We need to load and concatenate them into a single
+    # result DataFrame.
+    if kwargs.get("output_file_path") is not None:
+        results = load_results_from_files(results)
+
     return results["lightcurve"].iloc[0], results["params"].iloc[0]
