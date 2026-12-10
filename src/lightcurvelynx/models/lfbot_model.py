@@ -327,7 +327,8 @@ class LFBOTModel(SEDModel, CiteClass):
         Parameters
         ----------
         times : 1-d numpy.ndarray
-            The times at which to evaluate the luminosity, seconds
+            The times at which to evaluate the luminosity, seconds.
+            This is times since t0.
 
         state : GraphState
             An object mapping graph parameters to their values.
@@ -342,9 +343,10 @@ class LFBOTModel(SEDModel, CiteClass):
             ergs/s
         """
         params = self.get_local_params(state)
+        starttime = min(1e-9, times[0])  # avoid taking the log of 0
         sol = solve_ivp(
             self._rhs,
-            [np.log(times[0]), np.log(times[-1])],
+            [np.log(starttime), np.log(times[-1])],
             [0.0, 0.0],
             args=state,
             method="DOP853",
@@ -425,11 +427,11 @@ class LFBOTModel(SEDModel, CiteClass):
 
         for i, T in enumerate(T_slow):
             B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_slow = (np.pi * (Rs[0][i] * u.cm**2) / (distance.to(u.cm) ** 2)) * u.sr * B_slow
+            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_slow
             array_slow[i] = F_slow.to(u.nJy)
 
             B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_fast = (np.pi * (Rs[1][i] * u.cm**2) / (distance.to(u.cm) ** 2)) * u.sr * B_fast
+            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_fast
             array_fast[i] = F_fast.to(u.nJy)
 
         tot_flux_array = array_slow + array_fast
