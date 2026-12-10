@@ -185,7 +185,7 @@ def test_uncle_val_noise_model_zero_error(const_model_path):
 
 
 def test_uncle_val_noise_model_shift(tmp_path):
-    """Test a model that also outputs a flux shift s."""
+    """Test a model that also outputs a flux shift s, which is ignored."""
     path = _make_linear_onnx(tmp_path / "shift.onnx", ["x", "err"], bias=(3.0, 0.5))
     model = UncleValCorrectedNoiseModel(ConstantFluxNoiseModel(2.0), model_path=path)
     assert model.has_shift
@@ -194,7 +194,13 @@ def test_uncle_val_noise_model_shift(tmp_path):
     flux, flux_err = model.apply_noise(bandflux, obs_table=_make_obstable(4), indices=np.arange(4), rng=5)
     z = np.random.default_rng(5).standard_normal(4)
     assert_allclose(flux_err, 6.0, rtol=1e-6)
-    assert_allclose(flux, bandflux + 6.0 * (z + 0.5), rtol=1e-5)
+    assert_allclose(flux, bandflux + 6.0 * z, rtol=1e-5)
+
+    # The shift is still exposed by compute_correction.
+    _, s = model.compute_correction(
+        bandflux, np.full(4, 2.0), obs_table=_make_obstable(4), indices=np.arange(4)
+    )
+    assert_allclose(s, 0.5, rtol=1e-6)
 
 
 def test_uncle_val_noise_model_feature_dependence(tmp_path):

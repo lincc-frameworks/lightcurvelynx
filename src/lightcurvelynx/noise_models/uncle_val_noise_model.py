@@ -77,11 +77,13 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
 
         normal = rng.normal(loc=0.0, scale=1.0)        # a single draw shared by both steps
         f0 = bandflux_perfect + err * normal             # flux measured with the base error
-        u, s = uncle_val_model(f0, err, observing conditions)
-        flux = bandflux_perfect + u * err * normal + s * u * err
+        u, _ = uncle_val_model(f0, err, observing conditions)
+        flux = bandflux_perfect + u * err * normal
         flux_err = u * err
 
-    where ``s`` is an optional flux shift output by some uncle-val models (zero otherwise).
+    Some uncle-val models also output a flux shift ``s``. According to uncle-val, ``s``
+    should be 0, so it is ignored when applying noise.
+
     Evaluating ``u`` on the noisy flux mirrors the training setup, where the model input
     is a measured flux.
 
@@ -109,8 +111,8 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
 
     References
     ----------
-    * Malanchev et al., in prep., "Photometric Uncertainty Correction for Time-Domain Surveys:
-      Vera C. Rubin Data Preview 2 Case Study"
+    * Malanchev et al. 2026, "Photometric Uncertainty Correction for Time-Domain Surveys:
+      Vera C. Rubin Data Preview 2 Case Study", https://arxiv.org/abs/2611.33419
     * Code and models: https://github.com/lincc-frameworks/uncle-val
     * Zenodo: https://doi.org/10.5281/zenodo.23924873
 
@@ -123,7 +125,8 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
     input_names : list of str
         The names of the model inputs (in order), read from the ONNX metadata.
     has_shift : bool
-        Whether the model also outputs a flux shift ``s``.
+        Whether the model also outputs a flux shift ``s``. Note that, according to uncle-val,
+        ``s`` should be 0, so it is ignored when applying noise.
     feature_defaults : dict
         The default values for features not found in the ObsTable.
     input_col_map : dict
@@ -184,7 +187,7 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
 
         # Load the model and extract its input names and output dimensionality.
         self._session = None
-        session = self.session
+        session = self.session  # The session property (not _session) lazily creates the session.
         metadata = session.get_modelmeta().custom_metadata_map
         if "input_names" not in metadata:
             raise ValueError(
@@ -509,9 +512,10 @@ class UncleValCorrectedNoiseModel(FluxNoiseModel, CiteClass):
         # Measure the flux with the uncorrected error, correct the error, and rescale the noise.
         normal = rng.standard_normal(size=bandflux.shape)
         measured = bandflux + err * normal
-        u, s = self.compute_correction(measured, err, obs_table=obs_table, indices=indices)
+        # The flux shift s is ignored (treated as 0), following uncle-val.
+        u, _ = self.compute_correction(measured, err, obs_table=obs_table, indices=indices)
         flux_err = u * err
-        noisy_bandflux = bandflux + flux_err * (normal + s)
+        noisy_bandflux = bandflux + flux_err * normal
 
         extras = {"fluxerr_uncorrected": np.array(err)} if self.output_uncorrected_err else {}
         return noisy_bandflux, flux_err, extras
