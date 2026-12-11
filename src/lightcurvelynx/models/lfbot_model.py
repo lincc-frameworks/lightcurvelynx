@@ -12,9 +12,9 @@ from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
 
-# Precompute constants that are used repeated in this model. Since solve_ivp
-# repeatedly calls the functions, the conversion from AstroPy units to cgs units
-# would be done many times. Precomputing these constants in cgs units
+# Precompute constants that are used repeatedly in this model. Since solve_ivp
+# calls the functions many times, the conversion from AstroPy units to cgs units
+# may be done many times. Precomputing these constants in cgs units
 # saves time during the integration process.
 _C_CGS = const.c.cgs.value  # speed of light in cm/s
 _G_CGS = const.G.cgs.value  # gravitational constant in cgs units
