@@ -413,6 +413,9 @@ class LFBOTModel(SEDModel, CiteClass):
         distance_parsec = params["distance"] * u.parsec
         dist_cm_sq = distance_parsec.to(u.cm) ** 2
 
+        # Compute the flux from the blackbody emission for both slow and fast components
+        # B_* is a T x W array, Rs[0] and Rs[1] are length T arrays of radii for slow and
+        # fast components respectively.
         B_slow = eval_blackbody_aa_k(T_slow, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
         R_slow = np.broadcast_to(Rs[0][:, np.newaxis], (len(Rs[0]), len(wavelengths)))
         F_slow = (np.pi * ((R_slow * u.cm) ** 2) / dist_cm_sq) * u.sr * B_slow
