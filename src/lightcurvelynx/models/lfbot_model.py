@@ -12,12 +12,15 @@ from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
 
-# Precompute constants that are used repeated in this model. This saves
-# time converting in AstroPy units.
+# Precompute constants that are used repeated in this model. Since solve_ivp
+# repeatedly calls the functions, the conversion from AstroPy units to cgs units
+# would be done many times. Precomputing these constants in cgs units
+# saves time during the integration process.
 _C_CGS = const.c.cgs.value  # speed of light in cm/s
 _G_CGS = const.G.cgs.value  # gravitational constant in cgs units
 _M_SUN_CGS = const.M_sun.cgs.value  # solar mass in grams
 _R_SUN_CGS = const.R_sun.cgs.value  # solar radius in cm
+_SIGMA_SB_CGS = const.sigma_sb.cgs.value  # Stefan-Boltzmann constant in cgs units
 
 
 class LFBOTModel(SEDModel, CiteClass):
@@ -403,23 +406,23 @@ class LFBOTModel(SEDModel, CiteClass):
         # negative due to numerical precision; physically these correspond to negligible flux
         Ls_clamped = np.maximum(Ls, 1e-30)
 
-        T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
-        T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
+        T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * _SIGMA_SB_CGS)) ** 0.25
+        T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * _SIGMA_SB_CGS)) ** 0.25
 
-        distance = params["distance"]
-        if not isinstance(distance, u.Quantity):
-            distance = distance * u.parsec
+        # Extract the distance value in parsecs and convert once to cm.
+        distance_parsec = params["distance"] * u.parsec
+        distance_cm = distance_parsec.to(u.cm)
 
         array_slow = np.empty((len(T_slow), len(wavelengths)))
         array_fast = np.empty((len(T_fast), len(wavelengths)))
 
         for i, T in enumerate(T_slow):
             B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_slow
+            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance_cm**2)) * u.sr * B_slow
             array_slow[i] = F_slow.to(u.nJy)
 
             B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_fast
+            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance_cm**2)) * u.sr * B_fast
             array_fast[i] = F_fast.to(u.nJy)
 
         tot_flux_array = array_slow + array_fast
