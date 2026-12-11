@@ -409,20 +409,21 @@ class LFBOTModel(SEDModel, CiteClass):
         T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * _SIGMA_SB_CGS)) ** 0.25
         T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * _SIGMA_SB_CGS)) ** 0.25
 
-        # Extract the distance value in parsecs and convert once to cm.
+        # Extract the distance value in parsecs and convert once to cm
+        # and compute the squared value for the equation below.
         distance_parsec = params["distance"] * u.parsec
-        distance_cm = distance_parsec.to(u.cm)
+        dist_cm_sq = distance_parsec.to(u.cm) ** 2
 
         array_slow = np.empty((len(T_slow), len(wavelengths)))
         array_fast = np.empty((len(T_fast), len(wavelengths)))
 
         for i, T in enumerate(T_slow):
             B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance_cm**2)) * u.sr * B_slow
+            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / dist_cm_sq) * u.sr * B_slow
             array_slow[i] = F_slow.to(u.nJy)
 
             B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance_cm**2)) * u.sr * B_fast
+            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / dist_cm_sq) * u.sr * B_fast
             array_fast[i] = F_fast.to(u.nJy)
 
         tot_flux_array = array_slow + array_fast
