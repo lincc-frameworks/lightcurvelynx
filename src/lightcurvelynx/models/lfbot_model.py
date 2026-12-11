@@ -330,18 +330,17 @@ class LFBOTModel(SEDModel, CiteClass):
         times : 1-d numpy.ndarray
             The times at which to evaluate the luminosity, seconds.
             This is times since t0.
-
         state : GraphState
             An object mapping graph parameters to their values.
 
         Returns
         -------
         [R_slow, R_fast] : list
-            Contains the lists of radii of the slow and fast outflow.
-            cm
+            Contains the length T lists of radii of the slow and fast outflow
+            (in cm) where T is the number of times.
         [L_slow, L_fast] : list
-            Contains the lists of luminosities of the slow and fast outflow.
-            ergs/s
+            Contains the length T lists of luminosities of the slow and fast
+            outflow (in ergs/s) where T is the number of times.
         """
         params = self.get_local_params(state)
         starttime = min(1e-9, times[0])  # avoid taking the log of 0
@@ -414,17 +413,16 @@ class LFBOTModel(SEDModel, CiteClass):
         distance_parsec = params["distance"] * u.parsec
         dist_cm_sq = distance_parsec.to(u.cm) ** 2
 
-        array_slow = np.empty((len(T_slow), len(wavelengths)))
-        array_fast = np.empty((len(T_fast), len(wavelengths)))
+        # Compute the flux from the blackbody emission for both slow and fast components
+        # B_* is a T x W array, Rs[0] and Rs[1] are length T arrays of radii for slow and
+        # fast components respectively.
+        B_slow = eval_blackbody_aa_k(T_slow, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
+        R_slow = np.broadcast_to(Rs[0][:, np.newaxis], (len(Rs[0]), len(wavelengths)))
+        F_slow = (np.pi * ((R_slow * u.cm) ** 2) / dist_cm_sq) * u.sr * B_slow
 
-        for i, T in enumerate(T_slow):
-            B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / dist_cm_sq) * u.sr * B_slow
-            array_slow[i] = F_slow.to(u.nJy)
+        B_fast = eval_blackbody_aa_k(T_fast, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
+        R_fast = np.broadcast_to(Rs[1][:, np.newaxis], (len(Rs[1]), len(wavelengths)))
+        F_fast = (np.pi * ((R_fast * u.cm) ** 2) / dist_cm_sq) * u.sr * B_fast
 
-            B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / dist_cm_sq) * u.sr * B_fast
-            array_fast[i] = F_fast.to(u.nJy)
-
-        tot_flux_array = array_slow + array_fast
-        return tot_flux_array
+        tot_flux_array = F_slow.to(u.nJy) + F_fast.to(u.nJy)
+        return tot_flux_array.value
