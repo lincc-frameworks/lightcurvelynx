@@ -12,6 +12,16 @@ from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
 
+# Precompute constants that are used repeatedly in this model. Since solve_ivp
+# calls the functions many times, the conversion from AstroPy units to cgs units
+# may be done many times. Precomputing these constants in cgs units
+# saves time during the integration process.
+_C_CGS = const.c.cgs.value  # speed of light in cm/s
+_G_CGS = const.G.cgs.value  # gravitational constant in cgs units
+_M_SUN_CGS = const.M_sun.cgs.value  # solar mass in grams
+_R_SUN_CGS = const.R_sun.cgs.value  # solar radius in cm
+_SIGMA_SB_CGS = const.sigma_sb.cgs.value  # Stefan-Boltzmann constant in cgs units
+
 
 class LFBOTModel(SEDModel, CiteClass):
     """A Luminous Fast Blue Optical Transient (LFBOT) Model.
@@ -207,18 +217,18 @@ class LFBOTModel(SEDModel, CiteClass):
             The luminosity from the fast outflow at time t in ergs/s
         """
         params = self.get_local_params(state)
-        Rd0 = 2.6 * params["WR_R"] * const.R_sun.cgs.value / 2
-        Rin = 6 * const.G.cgs.value * params["BH_mass"] * const.M_sun.cgs.value / const.c.cgs.value**2
+        Rd0 = 2.6 * params["WR_R"] * _R_SUN_CGS / 2
+        Rin = 6 * _G_CGS * params["BH_mass"] * _M_SUN_CGS / _C_CGS**2
 
         t_visc0 = (1 / (params["alpha"] * params["theta0"] ** 2)) * np.sqrt(
-            Rd0**3 / (const.G.cgs.value * params["BH_mass"] * const.M_sun.cgs.value)
+            Rd0**3 / (_G_CGS * params["BH_mass"] * _M_SUN_CGS)
         )
 
         tt = np.maximum(t, t_visc0)
-        Mdot0 = params["WR_mass"] * const.M_sun.cgs.value / (t_visc0)
+        Mdot0 = params["WR_mass"] * _M_SUN_CGS / (t_visc0)
 
         Mdot_bh = (Mdot0 / 3) * (Rin / Rd0) ** params["p"] * (tt / t_visc0) ** (-4 * (params["p"] + 1) / 3)
-        L_acc0 = params["eta"] * Mdot_bh * const.c.cgs.value**2
+        L_acc0 = params["eta"] * Mdot_bh * _C_CGS**2
 
         L_acc = L_acc0 * np.exp(-((tt / t_visc0) ** 0.28))
         return L_acc
@@ -244,17 +254,12 @@ class LFBOTModel(SEDModel, CiteClass):
         """
         params = self.get_local_params(state)
 
-        a_rlof = 2.6 * params["WR_R"] * const.R_sun.cgs.value
-        Mpre = 0.1 * params["WR_mass"] * const.M_sun.cgs.value
+        a_rlof = 2.6 * params["WR_R"] * _R_SUN_CGS
+        Mpre = 0.1 * params["WR_mass"] * _M_SUN_CGS
         vpre = 0.5 * params["vslow"]
 
         P_orb = (
-            2
-            * np.pi
-            * np.sqrt(
-                a_rlof**3
-                / (const.G.cgs.value * (params["WR_mass"] + params["BH_mass"]) * const.M_sun.cgs.value)
-            )
+            2 * np.pi * np.sqrt(a_rlof**3 / (_G_CGS * (params["WR_mass"] + params["BH_mass"]) * _M_SUN_CGS))
         )
         t_run = params["N_orb"] * P_orb
 
@@ -295,24 +300,20 @@ class LFBOTModel(SEDModel, CiteClass):
         params = self.get_local_params(state)
         R = params["vslow"] * t
         kapX = 2 * params["kap_fast"]  # X-ray opacity
-        tdiff = (
-            params["Mslow"] * const.M_sun.cgs.value * params["kap_slow"] / (4 * np.pi * R * const.c.cgs.value)
-        )
-        Lopt_sh = E_eq / (tdiff + R / const.c.cgs.value)
+        tdiff = params["Mslow"] * _M_SUN_CGS * params["kap_slow"] / (4 * np.pi * R * _C_CGS)
+        Lopt_sh = E_eq / (tdiff + R / _C_CGS)
 
         dE_eq = -E_eq / t - Lopt_sh + self._lum_shock(t, state)
 
-        R = params["vfast"] * const.c.cgs.value * t
+        R = params["vfast"] * _C_CGS * t
 
         if params["Mfast"] > 1.0:
             raise ValueError("Mfast must be less than or equal to 1 solar mass.")
 
-        tdiff = (
-            params["Mfast"] * const.M_sun.cgs.value * params["kap_fast"] / (4 * np.pi * R * const.c.cgs.value)
-        )
+        tdiff = params["Mfast"] * _M_SUN_CGS * params["kap_fast"] / (4 * np.pi * R * _C_CGS)
 
-        Lopt_rep = E_pol / (tdiff + R / const.c.cgs.value)
-        tauX = params["Mfast"] * const.M_sun.cgs.value * kapX / (4 * np.pi * R**2)
+        Lopt_rep = E_pol / (tdiff + R / _C_CGS)
+        tauX = params["Mfast"] * _M_SUN_CGS * kapX / (4 * np.pi * R**2)
         Lth = (1 - params["phi0"]) * (1 - np.exp(-tauX)) * self._lum_acc(t, state) + params[
             "phi0"
         ] * self._lum_acc(t, state)
@@ -355,28 +356,18 @@ class LFBOTModel(SEDModel, CiteClass):
             dense_output=True,
         )
 
-        R_slow, R_fast = params["vslow"] * times, params["vfast"] * const.c.cgs.value * times
+        R_slow, R_fast = params["vslow"] * times, params["vfast"] * _C_CGS * times
 
         E_eq, E_pol = sol.sol(np.log(times))
 
         L_slow = E_eq / (
-            (
-                params["Mslow"]
-                * const.M_sun.cgs.value
-                * params["kap_slow"]
-                / (4 * np.pi * R_slow * const.c.cgs.value)
-            )
-            + (R_slow / const.c.cgs.value)
+            (params["Mslow"] * _M_SUN_CGS * params["kap_slow"] / (4 * np.pi * R_slow * _C_CGS))
+            + (R_slow / _C_CGS)
         )
 
         L_fast = E_pol / (
-            (
-                params["Mfast"]
-                * const.M_sun.cgs.value
-                * params["kap_fast"]
-                / (4 * np.pi * R_fast * const.c.cgs.value)
-            )
-            + (R_fast / const.c.cgs.value)
+            (params["Mfast"] * _M_SUN_CGS * params["kap_fast"] / (4 * np.pi * R_fast * _C_CGS))
+            + (R_fast / _C_CGS)
         )
         return [R_slow, R_fast], [L_slow, L_fast]
 
@@ -415,23 +406,24 @@ class LFBOTModel(SEDModel, CiteClass):
         # negative due to numerical precision; physically these correspond to negligible flux
         Ls_clamped = np.maximum(Ls, 1e-30)
 
-        T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
-        T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
+        T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * _SIGMA_SB_CGS)) ** 0.25
+        T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * _SIGMA_SB_CGS)) ** 0.25
 
-        distance = params["distance"]
-        if not isinstance(distance, u.Quantity):
-            distance = distance * u.parsec
+        # Extract the distance value in parsecs and convert once to cm
+        # and compute the squared value for the equation below.
+        distance_parsec = params["distance"] * u.parsec
+        dist_cm_sq = distance_parsec.to(u.cm) ** 2
 
         array_slow = np.empty((len(T_slow), len(wavelengths)))
         array_fast = np.empty((len(T_fast), len(wavelengths)))
 
         for i, T in enumerate(T_slow):
             B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_slow
+            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / dist_cm_sq) * u.sr * B_slow
             array_slow[i] = F_slow.to(u.nJy)
 
             B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_fast
+            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / dist_cm_sq) * u.sr * B_fast
             array_fast[i] = F_fast.to(u.nJy)
 
         tot_flux_array = array_slow + array_fast
