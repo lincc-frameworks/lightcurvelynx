@@ -3,10 +3,11 @@ import warnings
 import numpy as np
 from astropy import constants as const
 from astropy import units as u
-from citation_compass import CiteClass
+from citation_compass import CiteClass, cite_object
 from scipy.integrate import solve_ivp
 
 from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
+from lightcurvelynx.astro_utils.redshift import RedshiftDistFunc
 from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
@@ -118,12 +119,6 @@ class LFBOTModel(SEDModel, CiteClass):
         N_orb=30,  # number of orbits before merger
         **kwargs,
     ):
-        if (
-            (kwargs.get("distance") is None)
-            and (kwargs.get("redshift") is not None)
-            and (kwargs.get("cosmology") is not None)
-        ):
-            warnings.warn("Distance is not provided, but will be computed from redshift and cosmology. ")
 
         super().__init__(**kwargs)
 
@@ -157,17 +152,24 @@ class LFBOTModel(SEDModel, CiteClass):
             value=BasicMathNode("0.8 * (WR_mass / 10) ** 0.58", WR_mass=WR_mass),
             description="Radius of the WR star (pre-merger)",
         )
+        if kwargs.get("redshift") is not None and kwargs.get("distance") is not None:
+            warnings.warn("Please provide only one of redshift or distance")
+        if kwargs.get("redshift") is not None and kwargs.get("cosmology") is not None:
+            cosmology = kwargs.pop("cosmology")
+            cite_object(cosmology)  # If provided a cosmology, add its citation
 
-        if not self.has_valid_param("distance"):
-            sampler = MilkyWayCoordSampler(node_label="mw")
-            self.set_parameter("distance", value=sampler.distance_pc)
-            if self.has_valid_param("ra") or self.has_valid_param("dec"):
-                warnings.warn(
-                    "Overwriting RA and Dec to match our distance distribution - \
-                            \nto avoid this, input all three values"
-                )  # pragma: no cover
-            self.set_parameter("ra", value=sampler.ra)
-            self.set_parameter("dec", value=sampler.dec)
+            self._redshift_func = RedshiftDistFunc(redshift=self.redshift, cosmology=cosmology)
+            self.set_parameter(
+                "distance",
+                self._redshift_func,
+                description="The object's luminosity distance (in pc)",
+                allow_gradient=False,
+            )
+            if kwargs.get("distance") is not None:
+                warnings.warn("Distance is being overwritten by redshift")
+        if kwargs.get("redshift") is not None and kwargs.get("cosmology") is None:
+            warnings.warn("Must provide a cosmology to go with your redshift!")
+        
 
     def minphase(self, graph_state=None, **kwargs):
         """Get the minimum phase of the model (in days relative to t0).
@@ -435,4 +437,4 @@ class LFBOTModel(SEDModel, CiteClass):
             array_fast[i] = F_fast.to(u.nJy)
 
         tot_flux_array = array_slow + array_fast
-        return tot_flux_array
+        return tot_flux_array/10000000
