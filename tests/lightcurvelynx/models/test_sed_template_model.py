@@ -28,12 +28,14 @@ def test_three_column_to_matrix_handles_unordered_data_and_gaps() -> None:
     np.testing.assert_array_equal(sed_matrix, [[11.0, 0.0], [21.0, 22.0]])
 
 
-def test_three_column_to_matrix_raises_on_duplicate_coordinates() -> None:
-    """Duplicate phase/wavelength pairs are rejected."""
+def test_three_column_to_matrix_warns_on_duplicate_coordinates_and_keeps_first() -> None:
+    """Duplicate phase/wavelength pairs warn and retain the first input value."""
     data = np.array([[1.0, 1000.0, 10.0], [1.0, 1000.0, 20.0]])
 
-    with pytest.raises(ValueError, match="Duplicate phase/wavelength pairs found"):
-        SEDTemplate._three_column_to_matrix(data)
+    with pytest.warns(UserWarning, match="keeping the first value"):
+        _, _, sed_matrix = SEDTemplate._three_column_to_matrix(data)
+
+    np.testing.assert_array_equal(sed_matrix, [[10.0]])
 
 
 def test_linear_sed_template_data() -> None:

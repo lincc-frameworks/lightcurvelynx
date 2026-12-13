@@ -264,10 +264,10 @@ class SEDTemplate:
         sed_matrix : np.ndarray
             A 2D array of shape (T x W) with fluxes.
 
-        Raises
-        ------
-        ValueError
-            If there are duplicate phase/wavelength pairs in the input data.
+        Warns
+        -----
+        UserWarning
+            If there are duplicate phase/wavelength pairs; the first value is kept.
         """
         phases = data[:, 0]
         wavelengths = data[:, 1]
@@ -283,11 +283,18 @@ class SEDTemplate:
         wave_idx = np.searchsorted(unique_wavelengths, wavelengths)
         phase_idx = np.searchsorted(unique_phases, phases)
 
-        # Use a flat index to insert everything at once and check for possible
-        # duplicate values.
+        # Use a flat index to check for duplicate phase/wavelength pairs. If a
+        # duplicate is found, warn the user and only keep the first occurrence.
         flat_idx = phase_idx * len(unique_wavelengths) + wave_idx
         if len(flat_idx) != len(np.unique(flat_idx)):
-            raise ValueError("Duplicate phase/wavelength pairs found.")
+            warnings.warn(
+                "Duplicate phase/wavelength pairs found; keeping the first value.",
+                UserWarning,
+            )
+            first_idx = np.unique(flat_idx, return_index=True)[1]
+            phase_idx = phase_idx[first_idx]
+            wave_idx = wave_idx[first_idx]
+            fluxes = fluxes[first_idx]
         sed_matrix[phase_idx, wave_idx] = fluxes
 
         return unique_phases, unique_wavelengths, sed_matrix
