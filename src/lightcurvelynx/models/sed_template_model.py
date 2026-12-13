@@ -190,7 +190,7 @@ class SEDTemplate:
             )
 
         # Pack the data into three-column format. This effectively mirrors a double loop that
-        # builds flattended arrays by iterating over all times and for each time, iterates
+        # builds flattened arrays by iterating over all times and for each time, iterates
         # over all wavelengths.
         grid_data = np.zeros((len(times) * len(wavelengths), 3))
         grid_data[:, 0] = np.repeat(times, len(wavelengths))
