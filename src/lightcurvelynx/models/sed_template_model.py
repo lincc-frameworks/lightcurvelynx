@@ -270,16 +270,22 @@ class SEDTemplate:
         wavelengths = data[:, 1]
         fluxes = data[:, 2]
 
+        # Create an empty T x W matrix for the SED values.
         unique_wavelengths = np.sort(np.unique(wavelengths))
         unique_phases = np.sort(np.unique(phases))
-
-        # We use a loop here to fill in the SED matrix since the input data may not be
-        # ordered in any particular way and might not contain all combinations.
         sed_matrix = np.zeros((len(unique_phases), len(unique_wavelengths)))
-        for wave, phase, flux_val in zip(wavelengths, phases, fluxes, strict=False):
-            wave_idx = np.where(unique_wavelengths == wave)[0][0]
-            phase_idx = np.where(unique_phases == phase)[0][0]
-            sed_matrix[phase_idx, wave_idx] = flux_val
+
+        # For each phase and wavelength find the matrix index where it should go,
+        # allowing for out of order arrays.
+        wave_idx = np.searchsorted(unique_wavelengths, wavelengths)
+        phase_idx = np.searchsorted(unique_phases, phases)
+
+        # Use a flat index to insert everything at once and check for possible
+        # duplicate values.
+        flat_idx = phase_idx * len(unique_wavelengths) + wave_idx
+        if len(flat_idx) != len(np.unique(flat_idx)):
+            raise ValueError("Duplicate phase/wavelength pairs found.")
+        sed_matrix[phase_idx, wave_idx] = fluxes
 
         return unique_phases, unique_wavelengths, sed_matrix
 

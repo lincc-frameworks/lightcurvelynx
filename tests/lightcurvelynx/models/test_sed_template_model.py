@@ -11,6 +11,31 @@ from lightcurvelynx.models.sed_template_model import (
 )
 
 
+def test_three_column_to_matrix_handles_unordered_data_and_gaps() -> None:
+    """Unordered rows map correctly and absent phase/wavelength pairs stay zero."""
+    data = np.array(
+        [
+            [2.0, 2000.0, 22.0],
+            [1.0, 1000.0, 11.0],
+            [2.0, 1000.0, 21.0],
+        ]
+    )
+
+    phases, wavelengths, sed_matrix = SEDTemplate._three_column_to_matrix(data)
+
+    np.testing.assert_array_equal(phases, [1.0, 2.0])
+    np.testing.assert_array_equal(wavelengths, [1000.0, 2000.0])
+    np.testing.assert_array_equal(sed_matrix, [[11.0, 0.0], [21.0, 22.0]])
+
+
+def test_three_column_to_matrix_raises_on_duplicate_coordinates() -> None:
+    """Duplicate phase/wavelength pairs are rejected."""
+    data = np.array([[1.0, 1000.0, 10.0], [1.0, 1000.0, 20.0]])
+
+    with pytest.raises(ValueError, match="Duplicate phase/wavelength pairs found"):
+        SEDTemplate._three_column_to_matrix(data)
+
+
 def test_linear_sed_template_data() -> None:
     """Test that we can create a SEDTemplate object with linear interpolation."""
     data = np.array(
@@ -592,7 +617,7 @@ def test_slsn_simsed_model(test_data_dir) -> None:
             [1.0, 2000.0, 5.0e41],
             [2.0, 1000.0, 5.0e41],
             [3.0, 1000.0, 5.0e41],
-            [2.0, 1000.0, 5.0e41],
+            [2.0, 2000.0, 5.0e41],
             [3.0, 2000.0, 5.0e41],
         ]
     )
