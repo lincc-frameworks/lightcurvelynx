@@ -311,6 +311,28 @@ def test_sed_template_data_from_components() -> None:
         )
 
 
+def test_sed_template_data_from_components_with_unordered_axes() -> None:
+    """Unordered axes preserve the matching time, wavelength, and flux values."""
+    times = np.array([2.0, 1.0])
+    wavelengths = np.array([2000.0, 1000.0])
+    fluxes = np.array([[22.0, 21.0], [12.0, 11.0]])
+
+    data_obj = SEDTemplate.from_components(
+        times,
+        wavelengths,
+        fluxes,
+        interpolation_type="linear",
+        periodic=False,
+    )
+
+    np.testing.assert_array_equal(data_obj.times, [1.0, 2.0])
+    np.testing.assert_array_equal(data_obj.wavelengths, [1000.0, 2000.0])
+    np.testing.assert_allclose(
+        data_obj.evaluate_sed(np.array([1.0, 2.0]), np.array([1000.0, 2000.0])),
+        [[11.0, 12.0], [21.0, 22.0]],
+    )
+
+
 def test_sed_template_data_from_file(test_data_dir):
     """Test that we can create a SEDTemplate from a file."""
     filename = test_data_dir / "truncated-salt2-h17" / "salt2_template_0.dat"

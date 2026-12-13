@@ -189,15 +189,13 @@ class SEDTemplate:
                 f"= ({len(times)}, {len(wavelengths)})."
             )
 
-        # Pack the data into three-column format.
+        # Pack the data into three-column format. This effectively mirrors a double loop that
+        # builds flattended arrays by iterating over all times and for each time, iterates
+        # over all wavelengths.
         grid_data = np.zeros((len(times) * len(wavelengths), 3))
-        row = 0
-        for t_idx, time in enumerate(times):
-            for w_idx, wavelength in enumerate(wavelengths):
-                grid_data[row, 0] = time
-                grid_data[row, 1] = wavelength
-                grid_data[row, 2] = sed_values[t_idx, w_idx]
-                row += 1
+        grid_data[:, 0] = np.repeat(times, len(wavelengths))
+        grid_data[:, 1] = np.tile(wavelengths, len(times))
+        grid_data[:, 2] = sed_values.ravel()
 
         return cls(grid_data, **kwargs)
 
@@ -265,6 +263,11 @@ class SEDTemplate:
             A length W array of unique wavelengths sorted by wavelength.
         sed_matrix : np.ndarray
             A 2D array of shape (T x W) with fluxes.
+
+        Raises
+        ------
+        ValueError
+            If there are duplicate phase/wavelength pairs in the input data.
         """
         phases = data[:, 0]
         wavelengths = data[:, 1]
