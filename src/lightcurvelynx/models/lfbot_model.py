@@ -424,5 +424,5 @@ class LFBOTModel(SEDModel, CiteClass):
         R_fast = np.broadcast_to(Rs[1][:, np.newaxis], (len(Rs[1]), len(wavelengths)))
         F_fast = (np.pi * ((R_fast * u.cm) ** 2) / dist_cm_sq) * u.sr * B_fast
 
-        tot_flux_array = F_slow.to(u.nJy) + F_fast.to(u.nJy)
-        return tot_flux_array.value
+        tot_flux_array = F_slow + F_fast
+        return tot_flux_array.to_value(u.nJy)
