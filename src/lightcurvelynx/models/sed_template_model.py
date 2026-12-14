@@ -189,15 +189,13 @@ class SEDTemplate:
                 f"= ({len(times)}, {len(wavelengths)})."
             )
 
-        # Pack the data into three-column format.
+        # Pack the data into three-column format. This effectively mirrors a double loop that
+        # builds flattened arrays by iterating over all times and for each time, iterates
+        # over all wavelengths.
         grid_data = np.zeros((len(times) * len(wavelengths), 3))
-        row = 0
-        for t_idx, time in enumerate(times):
-            for w_idx, wavelength in enumerate(wavelengths):
-                grid_data[row, 0] = time
-                grid_data[row, 1] = wavelength
-                grid_data[row, 2] = sed_values[t_idx, w_idx]
-                row += 1
+        grid_data[:, 0] = np.repeat(times, len(wavelengths))
+        grid_data[:, 1] = np.tile(wavelengths, len(times))
+        grid_data[:, 2] = sed_values.ravel()
 
         return cls(grid_data, **kwargs)
 
@@ -265,21 +263,39 @@ class SEDTemplate:
             A length W array of unique wavelengths sorted by wavelength.
         sed_matrix : np.ndarray
             A 2D array of shape (T x W) with fluxes.
+
+        Warns
+        -----
+        UserWarning
+            If there are duplicate phase/wavelength pairs; the first value is kept.
         """
         phases = data[:, 0]
         wavelengths = data[:, 1]
         fluxes = data[:, 2]
 
+        # Create an empty T x W matrix for the SED values.
         unique_wavelengths = np.sort(np.unique(wavelengths))
         unique_phases = np.sort(np.unique(phases))
-
-        # We use a loop here to fill in the SED matrix since the input data may not be
-        # ordered in any particular way and might not contain all combinations.
         sed_matrix = np.zeros((len(unique_phases), len(unique_wavelengths)))
-        for wave, phase, flux_val in zip(wavelengths, phases, fluxes, strict=False):
-            wave_idx = np.where(unique_wavelengths == wave)[0][0]
-            phase_idx = np.where(unique_phases == phase)[0][0]
-            sed_matrix[phase_idx, wave_idx] = flux_val
+
+        # For each phase and wavelength find the matrix index where it should go,
+        # allowing for out of order arrays.
+        wave_idx = np.searchsorted(unique_wavelengths, wavelengths)
+        phase_idx = np.searchsorted(unique_phases, phases)
+
+        # Use a flat index to check for duplicate phase/wavelength pairs. If a
+        # duplicate is found, warn the user and only keep the first occurrence.
+        flat_idx = phase_idx * len(unique_wavelengths) + wave_idx
+        if len(flat_idx) != len(np.unique(flat_idx)):
+            warnings.warn(
+                "Duplicate phase/wavelength pairs found; keeping the first value.",
+                UserWarning,
+            )
+            first_idx = np.unique(flat_idx, return_index=True)[1]
+            phase_idx = phase_idx[first_idx]
+            wave_idx = wave_idx[first_idx]
+            fluxes = fluxes[first_idx]
+        sed_matrix[phase_idx, wave_idx] = fluxes
 
         return unique_phases, unique_wavelengths, sed_matrix
 
