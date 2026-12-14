@@ -11,6 +11,33 @@ from lightcurvelynx.models.sed_template_model import (
 )
 
 
+def test_three_column_to_matrix_handles_unordered_data_and_gaps() -> None:
+    """Unordered rows map correctly and absent phase/wavelength pairs stay zero."""
+    data = np.array(
+        [
+            [2.0, 2000.0, 22.0],
+            [1.0, 1000.0, 11.0],
+            [2.0, 1000.0, 21.0],
+        ]
+    )
+
+    phases, wavelengths, sed_matrix = SEDTemplate._three_column_to_matrix(data)
+
+    np.testing.assert_array_equal(phases, [1.0, 2.0])
+    np.testing.assert_array_equal(wavelengths, [1000.0, 2000.0])
+    np.testing.assert_array_equal(sed_matrix, [[11.0, 0.0], [21.0, 22.0]])
+
+
+def test_three_column_to_matrix_warns_on_duplicate_coordinates_and_keeps_first() -> None:
+    """Duplicate phase/wavelength pairs warn and retain the first input value."""
+    data = np.array([[1.0, 1000.0, 10.0], [1.0, 1000.0, 20.0]])
+
+    with pytest.warns(UserWarning, match="keeping the first value"):
+        _, _, sed_matrix = SEDTemplate._three_column_to_matrix(data)
+
+    np.testing.assert_array_equal(sed_matrix, [[10.0]])
+
+
 def test_linear_sed_template_data() -> None:
     """Test that we can create a SEDTemplate object with linear interpolation."""
     data = np.array(
@@ -284,6 +311,28 @@ def test_sed_template_data_from_components() -> None:
             interpolation_type="linear",
             periodic=False,
         )
+
+
+def test_sed_template_data_from_components_with_unordered_axes() -> None:
+    """Unordered axes preserve the matching time, wavelength, and flux values."""
+    times = np.array([2.0, 1.0])
+    wavelengths = np.array([2000.0, 1000.0])
+    fluxes = np.array([[22.0, 21.0], [12.0, 11.0]])
+
+    data_obj = SEDTemplate.from_components(
+        times,
+        wavelengths,
+        fluxes,
+        interpolation_type="linear",
+        periodic=False,
+    )
+
+    np.testing.assert_array_equal(data_obj.times, [1.0, 2.0])
+    np.testing.assert_array_equal(data_obj.wavelengths, [1000.0, 2000.0])
+    np.testing.assert_allclose(
+        data_obj.evaluate_sed(np.array([1.0, 2.0]), np.array([1000.0, 2000.0])),
+        [[11.0, 12.0], [21.0, 22.0]],
+    )
 
 
 def test_sed_template_data_from_file(test_data_dir):
@@ -592,7 +641,7 @@ def test_slsn_simsed_model(test_data_dir) -> None:
             [1.0, 2000.0, 5.0e41],
             [2.0, 1000.0, 5.0e41],
             [3.0, 1000.0, 5.0e41],
-            [2.0, 1000.0, 5.0e41],
+            [2.0, 2000.0, 5.0e41],
             [3.0, 2000.0, 5.0e41],
         ]
     )
