@@ -3,14 +3,12 @@ import warnings
 import numpy as np
 from astropy import constants as const
 from astropy import units as u
-from citation_compass import CiteClass, cite_object
+from citation_compass import CiteClass
 from scipy.integrate import solve_ivp
 
 from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
-from lightcurvelynx.astro_utils.redshift import RedshiftDistFunc
 from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
-from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
 
 
@@ -133,43 +131,42 @@ class LFBOTModel(SEDModel, CiteClass):
             description="The mass of the progenitor Wolf-Rayet star, in solar masses",
         )
         self.add_parameter(
-            "BH_mass", value=BH_mass, description="The mass of the progenitor black hole, in solar masses"
+            "BH_mass",
+            value=BH_mass,
+            description="The mass of the progenitor black hole, in solar masses",
         )
         self.add_parameter("alpha", value=alpha, description="Disk viscosity")
         self.add_parameter("theta0", value=theta0, description="Aspect ratio")
         self.add_parameter("p", value=p, description="Outflow index")
         self.add_parameter("eta", value=eta, description="Engine efficiency factor")
-        self.add_parameter("Mslow", value=Mslow, description="Mass of 'slow' part of system")
+        self.add_parameter(
+            "Mslow", value=Mslow, description="Mass of 'slow' part of system"
+        )
         self.add_parameter("vslow", value=vslow, description="Velocity of slow outflow")
-        self.add_parameter("kap_slow", value=kap_slow, description="Opacity of slow outflow")
+        self.add_parameter(
+            "kap_slow", value=kap_slow, description="Opacity of slow outflow"
+        )
         self.add_parameter("Mfast", value=Mfast, description="Mass of 'fast' outflow")
         self.add_parameter("vfast", value=vfast, description="Velocity of fast outflow")
-        self.add_parameter("kap_fast", value=kap_fast, description="Opacity of fast outflow")
-        self.add_parameter("phi0", value=phi0, description="Solid-angle fraction of slow outflow")
-        self.add_parameter("N_orb", value=N_orb, description="Number of orbits before merger")
+        self.add_parameter(
+            "kap_fast", value=kap_fast, description="Opacity of fast outflow"
+        )
+        self.add_parameter(
+            "phi0", value=phi0, description="Solid-angle fraction of slow outflow"
+        )
+        self.add_parameter(
+            "N_orb", value=N_orb, description="Number of orbits before merger"
+        )
         self.add_parameter(
             "WR_R",
             value=BasicMathNode("0.8 * (WR_mass / 10) ** 0.58", WR_mass=WR_mass),
             description="Radius of the WR star (pre-merger)",
         )
+
         if kwargs.get("redshift") is not None and kwargs.get("distance") is not None:
             warnings.warn("Please provide only one of redshift or distance")
-        if kwargs.get("redshift") is not None and kwargs.get("cosmology") is not None:
-            cosmology = kwargs.pop("cosmology")
-            cite_object(cosmology)  # If provided a cosmology, add its citation
-
-            self._redshift_func = RedshiftDistFunc(redshift=self.redshift, cosmology=cosmology)
-            self.set_parameter(
-                "distance",
-                self._redshift_func,
-                description="The object's luminosity distance (in pc)",
-                allow_gradient=False,
-            )
-            if kwargs.get("distance") is not None:
-                warnings.warn("Distance is being overwritten by redshift")
         if kwargs.get("redshift") is not None and kwargs.get("cosmology") is None:
             warnings.warn("Must provide a cosmology to go with your redshift!")
-        
 
     def minphase(self, graph_state=None, **kwargs):
         """Get the minimum phase of the model (in days relative to t0).
@@ -210,7 +207,13 @@ class LFBOTModel(SEDModel, CiteClass):
         """
         params = self.get_local_params(state)
         Rd0 = 2.6 * params["WR_R"] * const.R_sun.cgs.value / 2
-        Rin = 6 * const.G.cgs.value * params["BH_mass"] * const.M_sun.cgs.value / const.c.cgs.value**2
+        Rin = (
+            6
+            * const.G.cgs.value
+            * params["BH_mass"]
+            * const.M_sun.cgs.value
+            / const.c.cgs.value**2
+        )
 
         t_visc0 = (1 / (params["alpha"] * params["theta0"] ** 2)) * np.sqrt(
             Rd0**3 / (const.G.cgs.value * params["BH_mass"] * const.M_sun.cgs.value)
@@ -219,7 +222,11 @@ class LFBOTModel(SEDModel, CiteClass):
         tt = np.maximum(t, t_visc0)
         Mdot0 = params["WR_mass"] * const.M_sun.cgs.value / (t_visc0)
 
-        Mdot_bh = (Mdot0 / 3) * (Rin / Rd0) ** params["p"] * (tt / t_visc0) ** (-4 * (params["p"] + 1) / 3)
+        Mdot_bh = (
+            (Mdot0 / 3)
+            * (Rin / Rd0) ** params["p"]
+            * (tt / t_visc0) ** (-4 * (params["p"] + 1) / 3)
+        )
         L_acc0 = params["eta"] * Mdot_bh * const.c.cgs.value**2
 
         L_acc = L_acc0 * np.exp(-((tt / t_visc0) ** 0.28))
@@ -255,13 +262,21 @@ class LFBOTModel(SEDModel, CiteClass):
             * np.pi
             * np.sqrt(
                 a_rlof**3
-                / (const.G.cgs.value * (params["WR_mass"] + params["BH_mass"]) * const.M_sun.cgs.value)
+                / (
+                    const.G.cgs.value
+                    * (params["WR_mass"] + params["BH_mass"])
+                    * const.M_sun.cgs.value
+                )
             )
         )
         t_run = params["N_orb"] * P_orb
 
         L_sh = (
-            0.5 * Mpre * params["vslow"] ** 3 / (vpre * t_run) * np.exp(-params["vslow"] * t / (vpre * t_run))
+            0.5
+            * Mpre
+            * params["vslow"] ** 3
+            / (vpre * t_run)
+            * np.exp(-params["vslow"] * t / (vpre * t_run))
         )
         return L_sh
 
@@ -298,7 +313,10 @@ class LFBOTModel(SEDModel, CiteClass):
         R = params["vslow"] * t
         kapX = 2 * params["kap_fast"]  # X-ray opacity
         tdiff = (
-            params["Mslow"] * const.M_sun.cgs.value * params["kap_slow"] / (4 * np.pi * R * const.c.cgs.value)
+            params["Mslow"]
+            * const.M_sun.cgs.value
+            * params["kap_slow"]
+            / (4 * np.pi * R * const.c.cgs.value)
         )
         Lopt_sh = E_eq / (tdiff + R / const.c.cgs.value)
 
@@ -310,14 +328,16 @@ class LFBOTModel(SEDModel, CiteClass):
             raise ValueError("Mfast must be less than or equal to 1 solar mass.")
 
         tdiff = (
-            params["Mfast"] * const.M_sun.cgs.value * params["kap_fast"] / (4 * np.pi * R * const.c.cgs.value)
+            params["Mfast"]
+            * const.M_sun.cgs.value
+            * params["kap_fast"]
+            / (4 * np.pi * R * const.c.cgs.value)
         )
 
         Lopt_rep = E_pol / (tdiff + R / const.c.cgs.value)
         tauX = params["Mfast"] * const.M_sun.cgs.value * kapX / (4 * np.pi * R**2)
-        Lth = (1 - params["phi0"]) * (1 - np.exp(-tauX)) * self._lum_acc(t, state) + params[
-            "phi0"
-        ] * self._lum_acc(t, state)
+        lum = self._lum_acc(t, state)
+        Lth = (1 - params["phi0"]) * (1 - np.exp(-tauX)) * lum + params["phi0"] * lum
         dE_pol = -E_pol / t - Lopt_rep + Lth
         return [t * dE_eq, t * dE_pol]
 
@@ -350,14 +370,17 @@ class LFBOTModel(SEDModel, CiteClass):
             self._rhs,
             [np.log(starttime), np.log(times[-1])],
             [0.0, 0.0],
-            args=state,
+            args=(state,),
             method="DOP853",
             rtol=1e-6,
             atol=1e30,
             dense_output=True,
         )
 
-        R_slow, R_fast = params["vslow"] * times, params["vfast"] * const.c.cgs.value * times
+        R_slow, R_fast = (
+            params["vslow"] * times,
+            params["vfast"] * const.c.cgs.value * times,
+        )
 
         E_eq, E_pol = sol.sol(np.log(times))
 
@@ -405,7 +428,9 @@ class LFBOTModel(SEDModel, CiteClass):
         state = graph_state
         params = self.get_local_params(graph_state)
 
-        times_new = np.array(times - params["t0"]) * 86400.0  # time from merger in days to seconds
+        times_new = (
+            np.array(times - params["t0"]) * 86400.0
+        )  # time from merger in days to seconds
 
         if np.any(times_new <= 0.0):
             raise ValueError("The FBOTModel is only defined for times > t0.")
@@ -417,8 +442,12 @@ class LFBOTModel(SEDModel, CiteClass):
         # negative due to numerical precision; physically these correspond to negligible flux
         Ls_clamped = np.maximum(Ls, 1e-30)
 
-        T_slow = (Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
-        T_fast = (Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)) ** 0.25
+        T_slow = (
+            Ls_clamped[0] / (4 * np.pi * (Rs[0] ** 2) * const.sigma_sb.cgs.value)
+        ) ** 0.25
+        T_fast = (
+            Ls_clamped[1] / (4 * np.pi * (Rs[1] ** 2) * const.sigma_sb.cgs.value)
+        ) ** 0.25
 
         distance = params["distance"]
         if not isinstance(distance, u.Quantity):
@@ -428,13 +457,105 @@ class LFBOTModel(SEDModel, CiteClass):
         array_fast = np.empty((len(T_fast), len(wavelengths)))
 
         for i, T in enumerate(T_slow):
-            B_slow = eval_blackbody_aa_k(T, wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_slow = (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_slow
+            B_slow = (
+                eval_blackbody_aa_k(T, wavelengths)
+                * u.erg
+                / u.s
+                / u.cm**2
+                / u.Hz
+                / u.steradian
+            )
+            F_slow = (
+                (np.pi * ((Rs[0][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2))
+                * u.sr
+                * B_slow
+            )
             array_slow[i] = F_slow.to(u.nJy)
 
-            B_fast = eval_blackbody_aa_k(T_fast[i], wavelengths) * u.erg / u.s / u.cm**2 / u.Hz / u.steradian
-            F_fast = (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2)) * u.sr * B_fast
+            B_fast = (
+                eval_blackbody_aa_k(T_fast[i], wavelengths)
+                * u.erg
+                / u.s
+                / u.cm**2
+                / u.Hz
+                / u.steradian
+            )
+            F_fast = (
+                (np.pi * ((Rs[1][i] * u.cm) ** 2) / (distance.to(u.cm) ** 2))
+                * u.sr
+                * B_fast
+            )
             array_fast[i] = F_fast.to(u.nJy)
 
         tot_flux_array = array_slow + array_fast
-        return tot_flux_array/10000000
+        return tot_flux_array
+
+    def peak_fluxes(
+        self,
+        graph_state,
+        band_wavelengths=None,
+        tmin_days=0.001,
+        tmax_days=None,
+        n_times=300,
+    ):
+        """Estimate the peak time and peak flux in each band.
+        Not sure if this should account for redshift???
+
+        Parameters
+        ----------
+        graph_state : GraphState
+            An object mapping graph parameters to their values.
+        band_wavelengths : dict, optional
+            Maps band name -> effective wavelength (Angstroms). Defaults to LSST ugrizy.
+        tmin_days, tmax_days : float, optional
+            Search window in days since t0. If tmax_days is None, it is set to 2x the
+            slow diffusion-time estimate, sqrt(kappa M / (4 pi v c)).
+        n_times : int
+            Number of log-spaced grid points.
+
+        Returns
+        -------
+        peaks : dict
+            band -> {"t_peak_days": float, "flux_nJy": float, "at_edge": bool}.
+            at_edge is True if the peak landed on the grid boundary, meaning the
+            search window should be widened.
+        """
+        LSST_EFF_WAVELENGTHS = {  # approximate effective wavelengths, Angstroms
+            "u": 3671.0,
+            "g": 4827.0,
+            "r": 6223.0,
+            "i": 7546.0,
+            "z": 8691.0,
+            "y": 9712.0,
+        }
+        if band_wavelengths is None:
+            band_wavelengths = LSST_EFF_WAVELENGTHS
+        params = self.get_local_params(graph_state)
+
+        if tmax_days is None:
+            c = const.c.cgs.value
+            msun = const.M_sun.cgs.value
+            t_slow = np.sqrt(
+                params["kap_slow"]
+                * params["Mslow"]
+                * msun
+                / (4 * np.pi * params["vslow"] * c)
+            )
+            tmax_days = 2 * t_slow / 86400.0
+
+        t_days = np.geomspace(tmin_days, tmax_days, n_times)
+        names = list(band_wavelengths)
+        wl = np.array([band_wavelengths[b] for b in names])
+
+        # Evaluate the ODE once and all bands together: shape (n_times, n_bands)
+        flux = self.compute_sed(params["t0"] + t_days, wl, graph_state)
+
+        idx = np.argmax(flux, axis=0)
+        return {
+            b: {
+                "t_peak_days": float(t_days[j]),
+                "flux_nJy": float(flux[j, k]),
+                "at_edge": bool(j in (0, n_times - 1)),
+            }
+            for k, (b, j) in enumerate(zip(names, idx, strict=False))
+        }
