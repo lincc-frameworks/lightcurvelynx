@@ -79,6 +79,37 @@ def test_lfbot_model_with_assigned_inputs():
     assert fluxes.shape == (800, 700)
 
 
+def test_lfbot_model_change():
+    """
+    A change detector test where we check if the model's outputs match a previous
+    run. This is included to verify a refactoring and should not be used to
+    validate scientific correctness.
+    """
+    model = LFBOTModel(
+        WR_mass=20,
+        BH_mass=10,
+        t0=0,
+        distance=1,
+    )
+    state = model.sample_parameters(num_samples=1)
+
+    # Use only a small subset of times and wavelengths.
+    subset_times = times[5:10]
+    subset_waves = np.array([4000, 5000, 6000])
+    expected = np.array(
+        [
+            [5.02094382e18, 3.60096918e18, 2.69314312e18],
+            [5.16820956e18, 3.70658677e18, 2.77213394e18],
+            [5.31979459e18, 3.81530213e18, 2.85344157e18],
+            [5.47582559e18, 3.92720610e18, 2.93713394e18],
+            [5.63643295e18, 4.04239220e18, 3.02328101e18],
+        ]
+    )
+
+    fluxes = model.evaluate_sed(subset_times, subset_waves, state)
+    assert np.allclose(fluxes, expected)
+
+
 def test_lfbot_model_parameter_sampling():
     """Test the sampling from parameter distributions for MDwarfFlareModel objects."""
 
