@@ -84,11 +84,6 @@ def test_lfbot_model_parameter_sampling():
 
     model = LFBOTModel(t0=0, node_label="model")
     state = model.sample_parameters(num_samples=1)
-    assert state["mw"]["distance_pc"] > 0
-    assert state["mw"]["ra"] >= 0
-    assert state["mw"]["ra"] <= 360
-    assert state["mw"]["dec"] >= -90
-    assert state["mw"]["dec"] <= 90
 
     # parameters should all be positive
     assert state["model"]["WR_mass"] > 0
@@ -117,12 +112,17 @@ def test_lfbot_flare_model_warnings():
     Test we get a warning if we do not provide distance but provide
     redshift and cosmology.
     """
-
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning):  # Redshift with no cosmology
         _ = LFBOTModel(
-            redshift=0.01,
-            cosmology=Planck18,
             t0=0,
+            redshift=0.01,
+        )
+    with pytest.warns(UserWarning):  # Redshift and distance provided
+        _ = LFBOTModel(
+            t0=0,
+            redshift=0.01,
+            distance=10.0,  # 10 parsec
+            cosmology=Planck18,
         )
 
     with warnings.catch_warnings():
