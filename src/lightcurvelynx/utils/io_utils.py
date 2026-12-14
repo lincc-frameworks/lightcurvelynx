@@ -302,7 +302,7 @@ def read_grid_data(input_file, format="ascii", validate=False):
         mismatch_x1 = actual_x1 != expected_x1
         mismatch_rows = np.flatnonzero(mismatch_x0 | mismatch_x1)
 
-        if mismatch_rows.size:
+        if mismatch_rows.size > 0:
             counter = mismatch_rows[0]
             if mismatch_x0[counter]:
                 raise ValueError(
