@@ -173,6 +173,30 @@ def test_read_grid_data_bad(grid_data_bad_file):
         _, _, _ = read_grid_data("no_such_file_here", format="ascii", validate=True)
 
 
+def test_read_grid_data_validation_reports_first_mismatch(tmp_path):
+    """Validation reports the earliest mismatch, even if a later row has an x0 mismatch."""
+    input_file = tmp_path / "grid.csv"
+    input_file.write_text(
+        "x0,x1,value\n0,1,0\n1,1,1\n0,0,2\n1,0,3\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"Incorrect x1 ordering .* line=0"):
+        read_grid_data(input_file, format="ascii.csv", validate=True)
+
+
+def test_read_grid_data_validation_rejects_nan_coordinate(tmp_path):
+    """NaN coordinates still fail validation because NaN is unequal to itself."""
+    input_file = tmp_path / "grid_nan.csv"
+    input_file.write_text(
+        "x0,x1,value\n0,0,0\n0,1,1\n1,0,2\n1,1,3\nnan,0,4\nnan,1,5\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=r"Incorrect x0 ordering .* line=4"):
+        read_grid_data(input_file, format="ascii.csv", validate=True)
+
+
 def test_read_lclib_data(test_data_dir):
     """Test reading a SNANA LCLIB data from a text file."""
     lc_file = test_data_dir / "test_lclib_data.TEXT"
