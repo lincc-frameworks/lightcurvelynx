@@ -20,7 +20,7 @@ https://roman-docs.stsci.edu/roman-instruments-home/wfi-imaging-mode-user-guide/
 _roman_dark_current = 0.0
 """The dark current for Roman in electrons per second per pixel.
 < 0.005 e-/s/pix
-https://roman-docs.stsci.edu/roman-instruments-home/wfi-imaging-mode-user-guide/wfi-detectors
+https://roman-docs.stsci.edu/roman-instruments/the-wide-field-instrument/wfi-detectors
 """
 
 _roman_fov = 0.28
