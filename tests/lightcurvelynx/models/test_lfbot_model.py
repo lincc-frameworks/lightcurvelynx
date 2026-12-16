@@ -164,3 +164,34 @@ def test_lfbot_flare_model_warnings():
             t0=0,
             distance=10.0,  # 10 parsec
         )
+
+
+def test_peak_fluxes_grid_and_edges():
+    """Check that we find peaks in each band and correctly handle at_edge."""
+    model = LFBOTModel(WR_mass=10, BH_mass=10, t0=50, distance=10)
+    state = model.sample_parameters()
+
+    # We use 3 rest-frame wavelengths for the test.
+    bands = {"a": 4000, "b": 5000, "c": 6000}
+    results = model.peak_fluxes(
+        state,
+        band_wavelengths=bands,
+        observer_frame_result=False,
+    )
+
+    # Check that each band has a corresponding peak.
+    for band in bands:
+        assert results[band]["t_peak_days"] > 0
+        assert results[band]["flux_nJy"] > 0
+        assert not results[band]["at_edge"]
+
+    # If we use a short end time, we should have everything fall at the edge.
+    results = model.peak_fluxes(
+        state,
+        band_wavelengths=bands,
+        tmax_days=0.2,
+        n_times=10,
+        observer_frame_result=False,
+    )
+    for band in bands:
+        assert results[band]["at_edge"]
