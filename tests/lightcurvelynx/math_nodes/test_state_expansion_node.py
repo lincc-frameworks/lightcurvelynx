@@ -264,3 +264,52 @@ def test_state_expansion_node_single_to_single_stores_scalars():
     assert state["exp.org_inds"] == 8
     assert state["exp.sub_inds"] == 0
     assert state["exp.a"] == 7
+
+
+def test_state_expansion_node_constant_subparameters():
+    """Test that we can create and query a StateExpansionNode with constant sets of
+    subparameters. This approach can be used to iterate through options."""
+    exp_node = StateExpansionNode(
+        param_names=["a"],
+        param_values={"a": [1, 2, 3]},
+        node_label="exp",
+    )
+    state = exp_node.sample_parameters(num_samples=4)
+
+    # We ask for 4 samples, but after handling the subparameters we have 4 * 3 = 12.
+    assert state.num_samples == 12
+    assert state["exp"]["org_inds"].tolist() == [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]
+    assert state["exp"]["sub_inds"].tolist() == [0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2]
+    assert state["exp"]["a"].tolist() == [1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3]
+
+
+def test_state_expansion_node_constant_subparameters_chained():
+    """Test that we can chain a StateExpansionNode (with constant subparameters)
+    with other nodes to try the cross product of the parameter options."""
+    # First level adds together constants from lists.
+    add_node1 = _AddModel(
+        value1=GivenValueList([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], stateful=False),
+        value2=GivenValueList([2, 4, 6, 8, 10, 12, 14, 16, 18, 20], stateful=False),
+        node_label="add1",
+    )
+
+    # For each of the resulting sums from add_node1, we can expand them to
+    # add both -1 and 1 at the next level.
+    all_options_node = StateExpansionNode(
+        param_names=["modifier"],
+        param_values={"modifier": [-1, 1]},
+        node_label="exp",
+    )
+    add_node2 = _AddModel(
+        value1=add_node1.value_sum,
+        value2=all_options_node.modifier,  # Does the expansion.
+        node_label="add2",
+    )
+    state = add_node2.sample_parameters(num_samples=5)
+
+    # We ask for 5 samples, but after handling the subparameters we have 5 * 2 = 10.
+    assert state.num_samples == 10
+    assert np.array_equal(
+        state["add2"]["value_sum"].tolist(),
+        [1, 3, 4, 6, 7, 9, 10, 12, 13, 15],
+    )
