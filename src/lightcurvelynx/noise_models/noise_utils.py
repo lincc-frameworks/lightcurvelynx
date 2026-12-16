@@ -39,6 +39,8 @@ def poisson_bandflux_std(
         e.g. nJy / electron.
     readout_noise : array_like of float, or Callable
         Standard deviation of the readout electrons per pixel per exposure.
+        If a Callable, it is called with ``total_exposure_time`` and must
+        return this value.
     dark_current : array_like of float
         Mean dark current electrons per pixel per unit time.
     zp_err_mag : array_like of float
@@ -69,7 +71,7 @@ def poisson_bandflux_std(
     source_variance = bandflux / zp
     sky_variance = sky * psf_footprint
     if callable(readout_noise):
-        readout_variance = readout_noise(total_exposure_time) ** 2
+        readout_variance = readout_noise(total_exposure_time) ** 2 * psf_footprint * exposure_count
     else:
         readout_variance = readout_noise**2 * psf_footprint * exposure_count
     dark_variance = dark_current * total_exposure_time * psf_footprint
