@@ -144,12 +144,15 @@ def test_readout_noise_from_function():
 
     psf_footprint = 10 ** rng.uniform(0.0, 2.0, n)
     exposure_time = rng.uniform(30, 100, n)
-    expected_flux_err = readout_noise_function(exptime=exposure_time)
+    exposure_count = rng.integers(1, 100, n)
+    expected_flux_err = (
+        readout_noise_function(exptime=exposure_time) * np.sqrt(psf_footprint) * np.sqrt(exposure_count)
+    )
 
     flux_err = poisson_bandflux_std(
         bandflux=0.0,
         total_exposure_time=exposure_time,
-        exposure_count=1,
+        exposure_count=exposure_count,
         psf_footprint=psf_footprint,
         sky=0.0,
         zp=1.0,
