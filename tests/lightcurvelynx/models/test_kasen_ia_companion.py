@@ -97,7 +97,7 @@ def test_kasen_matches_regular_grid_interpolator(kasen_data_dir):
         "a5e11",
         viewing_angle=90.0,
         t0=0.0,
-        sed_baseline="no",  # Arnett (and redback) not needed for this test.
+        components="kasen",  # Arnett (and redback) not needed for this test.
         wave_smoothing_aa=None,
         time_smoothing=None,
         data_dir=kasen_data_dir,
@@ -204,18 +204,28 @@ def test_kasen_compute_sed(kasen_data_dir):
         rtol=1e-8,
     )
 
-    # The amplitude of the Arnett model scales it, and zero leaves the excess alone.
-    for amplitude in [0.0, 2.0]:
-        state = model.sample_parameters(given_args={model.node_string: {"arnett_amplitude": amplitude}})
-        np.testing.assert_allclose(
-            model.evaluate_sed(t0 + phases, waves, state),
-            kasen + amplitude * model._compute_arnett_sed(phases, waves, state),
-            rtol=1e-8,
+    # The Arnett model alone, which the full model reduces to, and the excess alone.
+    for components, expected in [
+        ("arnett", model._compute_arnett_sed(phases, waves, state)),
+        ("excess", kasen),
+    ]:
+        partial = KasenIaCompanionModel(
+            "a2e12",
+            viewing_angle=50.0,
+            t0=t0,
+            distance=distance,
+            components=components,
+            data_dir=kasen_data_dir,
         )
+        np.testing.assert_allclose(
+            partial.evaluate_sed(t0 + phases, waves, partial.sample_parameters()), expected, rtol=1e-8
+        )
+    assert partial.maxphase() == partial._times[-1]
 
 
-def test_kasen_no_baseline(kasen_data_dir, monkeypatch):
-    """Test that without a baseline the SED is the Kasen grid alone, which does not need redback."""
+@pytest.mark.parametrize("components", ["kasen", "excess"])
+def test_kasen_without_arnett(kasen_data_dir, monkeypatch, components):
+    """Test that the Kasen grid alone and the excess alone cover only the grid and do not need redback."""
 
     def no_redback():
         raise ImportError("redback is not installed")
@@ -225,9 +235,9 @@ def test_kasen_no_baseline(kasen_data_dir, monkeypatch):
     t0 = 60000.0
     distance = 1.0e6  # pc
     model = KasenIaCompanionModel(
-        "a2e12", viewing_angle=50.0, t0=t0, distance=distance, sed_baseline="no", data_dir=kasen_data_dir
+        "a2e12", viewing_angle=50.0, t0=t0, distance=distance, components=components, data_dir=kasen_data_dir
     )
-    assert model.sed_baseline == "no"
+    assert model.components == components
     # The grid is extended after its last epoch by the default time smoothing.
     assert model.maxphase() == model._times[-1]
     assert model.maxphase() > _FAKE_TIMES[-1]
@@ -237,8 +247,10 @@ def test_kasen_no_baseline(kasen_data_dir, monkeypatch):
     state = model.sample_parameters()
     sed = model.evaluate_sed(t0 + phases, waves, state)
 
-    lum = model._compute_kasen_luminosity(phases, waves, 50.0) * u.erg / u.s / u.AA
-    flam = lum / (4.0 * np.pi * (distance * u.pc) ** 2)
+    lum = model._compute_kasen_luminosity(phases, waves, 50.0)
+    if components == "excess":
+        lum = np.clip(lum - model._compute_kasen_luminosity(phases, waves, np.max(_FAKE_ANGLES)), 0.0, np.inf)
+    flam = lum * u.erg / u.s / u.AA / (4.0 * np.pi * (distance * u.pc) ** 2)
     expected = (flam * (waves * u.AA) ** 2 / const.c).to_value(u.nJy)
     np.testing.assert_allclose(sed, expected, rtol=1e-8)
 
@@ -292,7 +304,7 @@ def test_kasen_invalid(kasen_data_dir):
         _ = KasenIaCompanionModel("a2e13", viewing_angle=90.0, distance=10.0, data_dir=kasen_data_dir)
     with pytest.raises(ValueError):
         _ = KasenIaCompanionModel(
-            "a2e13", viewing_angle=90.0, t0=0.0, sed_baseline="kasen", data_dir=kasen_data_dir
+            "a2e13", viewing_angle=90.0, t0=0.0, components="no", data_dir=kasen_data_dir
         )
 
     # A model without a distance cannot compute fluxes.

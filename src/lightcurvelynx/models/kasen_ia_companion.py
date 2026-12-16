@@ -202,6 +202,10 @@ def _load_kasen_companion_grid(companion, *, data_dir=None, force_download=False
         return dict(data)
 
 
+# The values of the components argument of KasenIaCompanionModel.
+_COMPONENTS = ("full", "arnett", "kasen", "excess")
+
+
 def _linear_interp(grid, values, x, axis):
     """Linearly interpolate the values along one axis of the grid, with zeros outside of it."""
     interp = interp1d(
@@ -287,9 +291,10 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     Arnett model, t is the time since explosion, theta is the viewing angle, and
     theta_max = 167.16 degrees is the largest viewing angle of the grid, at which the
     interaction is the weakest. Without the time smoothing, the Kasen part is zero after the
-    last epoch of the grid, 9.95 days. With sed_baseline="no", the model is the Kasen model
-    alone, K(t, theta), which includes the underlying supernova emission, and covers only the
-    grid. The default Arnett parameters follow the Kasen (2010) ejecta:
+    last epoch of the grid, 9.95 days. The components argument selects other parts of the
+    model, mostly to inspect it: the Arnett model alone, the Kasen model alone, K(t, theta),
+    which includes the underlying supernova emission, or the interaction excess alone,
+    max(K(t, theta) - K(t, theta_max), 0). The default Arnett parameters follow the Kasen (2010) ejecta:
     0.6 M_sun of 56Ni in a Chandrasekhar mass ejecta with a kinetic energy of 1e51 erg. The
     default optical opacity is that of the Doppler-broadened iron group lines that dominate
     SNe Ia (Kasen & Woosley 2007), and the default gamma-ray opacity is 0.06 Y_e cm^2/g with
@@ -314,7 +319,6 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     * kappa - The optical opacity of the Arnett model in cm^2/g.
     * kappa_gamma - The gamma-ray opacity of the Arnett model in cm^2/g.
     * temperature_floor - The photospheric temperature floor of the Arnett model in K.
-    * arnett_amplitude - The factor by which the Arnett model is multiplied.
 
     References
     ----------
@@ -331,8 +335,9 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     ----------
     companion : str
         The companion model.
-    sed_baseline : str
-        The baseline of the SED, "arnett" or "no".
+    components : str
+        The components of the model that the SED includes: "full", "arnett", "kasen",
+        or "excess".
 
     Parameters
     ----------
@@ -349,13 +354,21 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     time_smoothing : float or None, optional
         The standard deviation of the Gaussian smoothing in the time since explosion
         (in days), or None to disable it. Default: 1.0
-    sed_baseline : str, optional
-        The baseline that the Kasen (2010) grid is combined with. "arnett" gives the full
-        model, the interaction excess over the largest viewing angle of the grid plus the
-        Arnett model, max(K(theta) - K(theta_max), 0) + A, which covers the times up to the
-        maximum time of the redback Arnett model. "no" gives the Kasen (2010) grid alone,
-        K(theta), which covers only the times of the grid (extended by the time smoothing),
-        and the Arnett parameters are not used. Default: "arnett"
+    components : str, optional
+        The components of the model that the SED includes:
+
+        * "full" - the full model, the interaction excess plus the Arnett model,
+          max(K(theta) - K(theta_max), 0) + A.
+        * "arnett" - the Arnett model alone, A, for example for SNe Ia without a
+          non-degenerate companion. The viewing angle is not used.
+        * "kasen" - the Kasen (2010) grid alone, K(theta), which includes the underlying
+          supernova emission.
+        * "excess" - the interaction excess alone, max(K(theta) - K(theta_max), 0).
+
+        With "full" and "arnett" the model covers the times up to the maximum time of the
+        redback Arnett model. With "kasen" and "excess" it covers only the times of the grid
+        (extended by the time smoothing), the Arnett parameters are not used, and redback is
+        not required. Default: "full"
     ejecta_mass : parameter, optional
         The ejecta mass of the Arnett model (in M_sun). Default: 1.4, the Chandrasekhar mass
         that the Kasen (2010) ejecta are scaled to: the velocity scale of the ejecta,
@@ -373,9 +386,6 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         0.06 Y_e cm^2/g with Y_e = 0.5 (Swartz et al. 1995).
     temperature_floor : parameter, optional
         The photospheric temperature floor of the Arnett model (in K). Default: 500.0
-    arnett_amplitude : parameter, optional
-        The factor by which the Arnett model is multiplied. It is mostly for debugging
-        purposes, for example 0.0 gives the interaction excess alone. Default: 1.0
     time_extrapolation : FluxExtrapolationModel or tuple, optional
         The extrapolation model(s) to use for times outside of the model's phase range.
         Default: zero padding, so the flux is zero before the first epoch of the grid and
@@ -397,14 +407,13 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         *,
         wave_smoothing_aa=None,
         time_smoothing=1.0,
-        sed_baseline="arnett",
+        components="full",
         ejecta_mass=1.4,
         nickel_mass=0.6,
         kinetic_energy=1e51,
         kappa=0.1,
         kappa_gamma=0.03,
         temperature_floor=500.0,
-        arnett_amplitude=1.0,
         time_extrapolation=None,
         data_dir=None,
         force_download=False,
@@ -412,14 +421,14 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
     ):
         if kwargs.get("t0") is None:
             raise ValueError("KasenIaCompanionModel requires a t0 parameter (the time of explosion).")
-        if sed_baseline not in ("arnett", "no"):
-            raise ValueError(f'sed_baseline must be "arnett" or "no", but got {sed_baseline!r}.')
+        if components not in _COMPONENTS:
+            raise ValueError(f"components must be one of {_COMPONENTS}, but got {components!r}.")
         if time_extrapolation is None:
             time_extrapolation = ZeroPadding()
         super().__init__(time_extrapolation=time_extrapolation, **kwargs)
 
-        self.sed_baseline = sed_baseline
-        if sed_baseline == "arnett":
+        self.components = components
+        if self._has_arnett:
             redback = try_import_redback()
             # The maximum time of the redback Arnett model (in days).
             self._arnett_max_time = redback.model_library.get_model_metadata("arnett").max_time_days
@@ -431,9 +440,6 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         self.add_parameter("kappa_gamma", kappa_gamma, description="The gamma-ray opacity in cm^2/g.")
         self.add_parameter(
             "temperature_floor", temperature_floor, description="The photospheric temperature floor in K."
-        )
-        self.add_parameter(
-            "arnett_amplitude", arnett_amplitude, description="The factor of the Arnett model."
         )
         self.companion = companion
         grid = _load_kasen_companion_grid(companion, data_dir=data_dir, force_download=force_download)
@@ -459,6 +465,11 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
             )
             viewing_angle = BasicMathNode("degrees(acos(cos_angle))", cos_angle=cos_angle, backend="numpy")
         self.add_parameter("viewing_angle", viewing_angle, description="The viewing angle in degrees.")
+
+    @property
+    def _has_arnett(self):
+        """Whether the SED includes the Arnett model."""
+        return self.components in ("full", "arnett")
 
     def minwave(self, **kwargs):
         """Get the minimum supported wavelength of the model (in Angstroms).
@@ -517,10 +528,10 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
         -------
         maxphase : float
             The maximum phase of the model (in days): the maximum time of the redback
-            Arnett model for sed_baseline="arnett", and the last epoch of the grid (extended
-            by the time smoothing) for sed_baseline="no".
+            Arnett model if the model includes it, and the last epoch of the grid (extended
+            by the time smoothing) otherwise.
         """
-        if self.sed_baseline == "arnett":
+        if self._has_arnett:
             return self._arnett_max_time
         return float(self._times[-1])
 
@@ -634,19 +645,22 @@ class KasenIaCompanionModel(SEDModel, CiteClass):
             )
 
         phases = np.asarray(times) - params["t0"]
-        lum = self._compute_kasen_luminosity(phases, wavelengths, params["viewing_angle"])
-        if self.sed_baseline == "arnett":
-            # The interaction excess over the largest viewing angle, which can not be negative.
-            lum = np.maximum(lum - self._compute_kasen_luminosity(phases, wavelengths, self._max_angle), 0.0)
-        distance_cm = params["distance"] * PARSEC_TO_CM
-        flux_density = flam_to_fnu(
-            lum / (4.0 * np.pi * distance_cm**2),
-            wavelengths,
-            wave_unit=u.AA,
-            flam_unit=u.erg / u.second / u.cm**2 / u.AA,
-            fnu_unit=u.nJy,
-        )
-        if self.sed_baseline == "arnett":
-            arnett = self._compute_arnett_sed(phases, wavelengths, graph_state)
-            flux_density += params["arnett_amplitude"] * arnett
+        flux_density = np.zeros((len(phases), len(wavelengths)))
+        if self.components != "arnett":
+            lum = self._compute_kasen_luminosity(phases, wavelengths, params["viewing_angle"])
+            if self.components != "kasen":
+                # The interaction excess over the largest viewing angle, which can not be negative.
+                lum = np.maximum(
+                    lum - self._compute_kasen_luminosity(phases, wavelengths, self._max_angle), 0.0
+                )
+            distance_cm = params["distance"] * PARSEC_TO_CM
+            flux_density += flam_to_fnu(
+                lum / (4.0 * np.pi * distance_cm**2),
+                wavelengths,
+                wave_unit=u.AA,
+                flam_unit=u.erg / u.second / u.cm**2 / u.AA,
+                fnu_unit=u.nJy,
+            )
+        if self._has_arnett:
+            flux_density += self._compute_arnett_sed(phases, wavelengths, graph_state)
         return flux_density
