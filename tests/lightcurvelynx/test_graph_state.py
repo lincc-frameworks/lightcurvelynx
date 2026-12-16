@@ -972,6 +972,25 @@ def test_graph_state_repeat_multi_sample():
     assert np.array_equal(state["b"]["v1"], [-1.0, -1.0, -1.0, -3.0, -3.0, -3.0, -3.0])
 
 
+def test_graph_state_repeat_scalar():
+    """Test that repeat correctly expands a multi-sample GraphState when given a scalar."""
+    state = GraphState(num_samples=3)
+    state.set("a", "v1", [1.0, 2.0, 3.0])
+    state.set("a", "v2", [10.0, 20.0, 30.0])
+    state.set("b", "v1", [-1.0, -2.0, -3.0])
+
+    # Make 2 copies of each sample.
+    state.repeat(2)
+    assert state.num_samples == 6
+    assert np.array_equal(state["a"]["v1"], [1.0, 1.0, 2.0, 2.0, 3.0, 3.0])
+    assert np.array_equal(state["a"]["v2"], [10.0, 10.0, 20.0, 20.0, 30.0, 30.0])
+    assert np.array_equal(state["b"]["v1"], [-1.0, -1.0, -2.0, -2.0, -3.0, -3.0])
+
+    # We fail with a negative repeat count.
+    with pytest.raises(ValueError):
+        state.repeat(-1)
+
+
 def test_graph_state_repeat_multi_to_single():
     """Test that repeat correctly 'expands' a multi-sample GraphState to a
     single-sample GraphState."""
