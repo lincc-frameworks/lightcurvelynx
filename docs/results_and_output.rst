@@ -133,6 +133,25 @@ For example, a plot of one of the light curves from the SIMSED.TDE-MOSFIT data s
 
 The function also provides the ability to plot the underlying (noise-free) light curve.
 
+Interactive Notebook Dashboard
+-------------------------------------------------------------------------------
+
+To explore objects in a live notebook with Plotly hover, zoom, and filter
+selection, install the optional dependencies with
+``pip install 'lightcurvelynx[dashboard]'`` and display the dashboard:
+
+.. code-block:: python
+
+    from lightcurvelynx.utils.dashboard import create_dashboard
+
+    create_dashboard(results)
+
+The selector uses zero-based row positions, not DataFrame index labels. The
+dashboard displays object metadata and plots one light curve at a time; rows
+without light-curve observations are identified in the output.
+For a self-contained example, see the :doc:`interactive dashboard notebook
+<notebooks/interactive_dashboard>`.
+
 
 Saving Results
 -------------------------------------------------------------------------------
