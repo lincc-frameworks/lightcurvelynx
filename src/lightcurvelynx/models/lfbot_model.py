@@ -427,18 +427,12 @@ class LFBOTModel(SEDModel, CiteClass):
     ):
         """Estimate the peak time and peak flux in each band.
 
-        Note
-        ----
-        The parameters mix rest frame and observer frame as needed. Please
-        pay attention to the descriptions below.
-
         Parameters
         ----------
         graph_state : GraphState
             An object mapping graph parameters to their values.
         passbands : PassbandGroup, optional
-            The passband group containing the passbands to consider. If None, uses
-            band_wavelengths as an estimate.
+            The passband group containing the passbands to consider.
             If not provided, defaults to LSST filters (ugrizy).
         tmin_days : float, optional
             The start of the search window in days since t0 in the rest frame. Rest frame
