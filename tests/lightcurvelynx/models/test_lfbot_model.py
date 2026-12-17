@@ -166,165 +166,81 @@ def test_lfbot_flare_model_warnings():
         )
 
 
-def test_peak_fluxes_grid_and_edges():
-    """Check that we find peaks in each band and correctly handle at_edge."""
-    model = LFBOTModel(WR_mass=10, BH_mass=10, t0=50, redshift=0.01, cosmology=Planck18)
-    state = model.sample_parameters()
-
-    # We use 3 observer-frame wavelengths for the test.
-    bands = {"a": 4000, "b": 5000, "c": 6000}
-    results = model.peak_fluxes(
-        state,
-        band_wavelengths=bands,
-    )
-
-    # Check that each band has a corresponding peak. The observer-frame values should
-    # all be greater than their rest-frame counterparts due to redshift. This includes flux
-    # which is scaled up because it is in f_nu units instead of f_lambda units.
-    for band in bands:
-        assert results[band]["t_peak_rest"] > 0
-        assert results[band]["flux_nJy_rest"] > 0
-        assert results[band]["wave_rest"] > 0
-        assert results[band]["wave_obs"] > results[band]["wave_rest"]
-        assert results[band]["t_peak_obs"] > results[band]["t_peak_rest"]
-        assert results[band]["flux_nJy_obs"] > results[band]["flux_nJy_rest"]
-        assert not results[band]["at_edge"]
-
-    # If we use a short end time, we should have everything fall at the edge.
-    results = model.peak_fluxes(
-        state,
-        band_wavelengths=bands,
-        tmax_days=0.2,
-        n_times=10,
-    )
-    for band in bands:
-        assert results[band]["at_edge"]
-
-
-def test_peak_fluxes_vs_evaluate_sed():
-    """Do a manual comparison vs evaluate_sed (which handles the redshift internally)."""
-    t0 = 50
-    redshift = 0.25
+def test_lfbot_peak_fluxes():
+    """Check that we find peaks in each band."""
     model = LFBOTModel(
         WR_mass=10,
         BH_mass=10,
-        t0=t0,
+        t0=50,
+        redshift=0.1,
+        cosmology=Planck18,
+    )
+    state = model.sample_parameters()
+
+    # Use the default LSST bandpasses.
+    results = model.peak_fluxes(state)
+    assert set(results.keys()) == {"u", "g", "r", "i", "z", "y"}
+
+    for band_results in results.values():
+        assert band_results["flux_nJy"] > 0
+        assert band_results["t_peak_rest"] > 0
+        assert band_results["t_peak_obs"] > band_results["t_peak_rest"]
+        assert not band_results["at_edge"]
+
+
+@pytest.mark.parametrize("redshift", [0.0, 0.25, 0.5, 1.0])
+def test_lfbot_peak_fluxes_given(redshift, monkeypatch):
+    """Check that we find peaks in each band given a fixed SED."""
+    model = LFBOTModel(
+        WR_mass=10,
+        BH_mass=10,
+        t0=50,
         redshift=redshift,
         cosmology=Planck18,
     )
     state = model.sample_parameters()
 
-    # Use a series of observer-frame wavelengths for the test.
-    wavelengths = np.arange(4_000, 10_000, 50)
-    bands = {f"wave_{wl}": wl for wl in wavelengths}
-
-    # Manually define the rest times and convert them back to observer-frame times.
-    # We use a lot of sample points to accurately capture the peak fluxes.
-    tmin_days = 0.01
-    tmax_days = 80.0
-    n_times = 10_000
-    times_rest = np.geomspace(tmin_days, tmax_days, n_times)
-    time_obs = times_rest * (1 + redshift)
-
-    # Compute the fluxes via evaluate_sed for each band and time. This takes the observer
-    # frame times and wavelengths and returns the corresponding observer-frame fluxes.
-    fluxes = model.evaluate_sed(
-        times=time_obs + t0,  # Sample times in observer-frame MJD
-        wavelengths=wavelengths,
-        graph_state=state,
-    )
-
-    # Compute the peak fluxes using the peak_fluxes method for comparison.
-    results = model.peak_fluxes(
-        state,
-        band_wavelengths=bands,
-        tmin_days=tmin_days,  # Time bounds in rest-frame phase
-        tmax_days=tmax_days,  # Time bounds in rest-frame phase
-        n_times=n_times,
-    )
-
-    # Check that for each band the peak flux and time both match the
-    # maximum values from evaluate_sed.
-    for idx, wavelength in enumerate(wavelengths):
-        band = f"wave_{wavelength}"
-        peak_flux = results[band]["flux_nJy_obs"]
-        max_flux = np.max(fluxes[:, idx])
-        assert np.isclose(peak_flux, max_flux, rtol=1e-5)
-
-        # Also check that the peak occurs at the correct time.
-        peak_time = results[band]["t_peak_obs"]
-        max_flux_idx = np.argmax(fluxes[:, idx])
-        expected_peak_time = time_obs[max_flux_idx]
-        assert np.isclose(peak_time, expected_peak_time, rtol=1e-5)
-
-
-def test_peak_fluxes_no_redshift():
-    """Check that we find peaks in each band and correctly handle at_edge."""
-    model = LFBOTModel(WR_mass=10, BH_mass=10, t0=50, distance=1.0, node_label="model")
-    state = model.sample_parameters()
-    assert state["model"]["redshift"] is None  # Redshift parameter exists and is None
-
-    # We use 3 observer-frame wavelengths for the test.
-    bands = {"a": 4000, "b": 5000, "c": 6000}
-    results = model.peak_fluxes(state, band_wavelengths=bands)
-
-    # Check that each band has a corresponding peak.
-    for band in bands:
-        assert results[band]["t_peak_rest"] > 0
-        assert results[band]["flux_nJy_rest"] > 0
-        assert results[band]["wave_rest"] == results[band]["wave_obs"]
-        assert results[band]["wave_obs"] == results[band]["wave_rest"]
-        assert results[band]["t_peak_obs"] == results[band]["t_peak_rest"]
-        assert results[band]["flux_nJy_obs"] == results[band]["flux_nJy_rest"]
-        assert not results[band]["at_edge"]
-
-
-def test_peak_fluxes_given(monkeypatch):
-    """Check that we find peaks in each band given a fixed SED."""
-    model = LFBOTModel(WR_mass=10, BH_mass=10, t0=50, redshift=0.5, cosmology=Planck18)
-    state = model.sample_parameters()
-
     # Monkeypatch the SED to a fixed list of values for each of the wavelengths.
-    # The first has a peak on the 7th day and the second on the 4th day.
-    def fixed_sed(times, wavelength, state):
-        fluxes = np.array(
-            [
-                [1.0, 1.0, 1.1, 1.2, 1.4, 1.5, 2.0, 1.6, 1.3, 1.0],
-                [0.0, 0.0, 0.0, 0.2, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0],
-            ]
-        )
-        return fluxes.T
+    _given_bandfluxes = {
+        "u": np.array([1.0, 1.0, 1.1, 1.2, 1.4, 1.5, 2.0, 1.6, 1.3, 1.0]),
+        "g": np.array([0.0, 0.0, 0.0, 0.2, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0]),
+        "r": np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0]),
+        "i": np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        "z": np.array([10.0, 10.0, 10.1, 9.9, 9.0, 9.5, 9.4, 9.2, 9.1, 9.0]),
+        "y": np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0]),
+    }
 
-    monkeypatch.setattr(model, "compute_sed", fixed_sed)
+    def fixed_bandfluxes(passbands, times, filters, state):
+        if len(times) != 10:
+            raise ValueError("Expected 10 time points")
+
+        unique_filters = np.unique(filters)
+        if len(unique_filters) != 1:
+            raise ValueError("Expected a single filter")
+        filter = unique_filters[0]
+
+        return _given_bandfluxes[filter]
+
+    monkeypatch.setattr(model, "evaluate_bandfluxes", fixed_bandfluxes)
 
     # Compute the times that the peak_fluxes method will sample.
     tmin_days = 0.1
     tmax_days = 1.0
     n_times = 10
-    sampled_times = np.geomspace(tmin_days, tmax_days, n_times)
+    sampled_rest_times = np.geomspace(tmin_days, tmax_days, n_times)
 
-    # We use 2 observer-frame wavelength for the test.
-    bands = {"w": 5000, "x": 6000}
+    # Use the default LSST bandpasses.
     results = model.peak_fluxes(
         state,
-        band_wavelengths=bands,
         tmin_days=tmin_days,
         tmax_days=tmax_days,
         n_times=n_times,
     )
-    assert len(results) == 2
-    assert results["w"]["flux_nJy_rest"] == 2.0
-    assert results["w"]["flux_nJy_obs"] == 2.0 * 1.5
-    assert results["w"]["t_peak_rest"] == pytest.approx(sampled_times[6])
-    assert results["w"]["t_peak_obs"] == pytest.approx(sampled_times[6] * 1.5)
-    assert results["w"]["wave_rest"] == pytest.approx(5000 / 1.5)
-    assert results["w"]["wave_obs"] == 5000.0
-    assert not results["w"]["at_edge"]
+    assert len(results) == 6  # LSST bands: u, g, r, i, z, y
 
-    assert results["x"]["flux_nJy_rest"] == 0.2
-    assert results["x"]["flux_nJy_obs"] == 0.2 * (1 + 0.5)
-    assert results["x"]["t_peak_rest"] == pytest.approx(sampled_times[3])
-    assert results["x"]["t_peak_obs"] == pytest.approx(sampled_times[3] * 1.5)
-    assert results["x"]["wave_rest"] == pytest.approx(6000 / 1.5)
-    assert results["x"]["wave_obs"] == 6000.0
-    assert not results["x"]["at_edge"]
+    for band, flux in _given_bandfluxes.items():
+        max_idx = np.argmax(flux)
+        assert results[band]["flux_nJy"] == flux[max_idx]
+        assert results[band]["t_peak_rest"] == pytest.approx(sampled_rest_times[max_idx])
+        assert results[band]["t_peak_obs"] == pytest.approx(sampled_rest_times[max_idx] * (1 + redshift))
+        assert results[band]["at_edge"] == (band == "y" or band == "i")
