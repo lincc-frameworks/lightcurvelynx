@@ -1,3 +1,4 @@
+import warnings
 from urllib.parse import urlparse
 
 import numpy as np
@@ -6,6 +7,7 @@ from astropy.table import Table
 from citation_compass import cite_function
 
 from lightcurvelynx import _LIGHTCURVELYNX_BASE_DATA_DIR, _LIGHTCURVELYNX_DOWNLOAD_DATA_DIR
+from lightcurvelynx.astro_utils.detector_footprint import DetectorFootprint
 from lightcurvelynx.astro_utils.mag_flux import mag2flux
 from lightcurvelynx.noise_models.base_noise_models import PoissonFluxNoiseModel
 from lightcurvelynx.noise_models.noise_utils import poisson_bandflux_std
@@ -26,6 +28,17 @@ https://roman-docs.stsci.edu/roman-instruments/the-wide-field-instrument/wfi-det
 _roman_fov = 0.28
 """The Roman field of view in square degree
 https://roman-docs.stsci.edu/roman-instruments-home/wfi-imaging-mode-user-guide/introduction-to-the-wfi/wfi-quick-reference
+"""
+
+_roman_detector_pixels = 4096
+"""The width and height of a single Roman WFI detector (SCA) in pixels.
+https://roman-docs.stsci.edu/roman-instruments/the-wide-field-instrument/wfi-detectors
+"""
+
+_roman_detector_radius = _roman_detector_pixels * ROMAN_PIXEL_SCALE / np.sqrt(2.0) / 3600.0
+"""The angular radius of a single Roman WFI detector (in degrees), measured from its
+center to its corner. This is used in range searches. More exact filtering is done with
+the detector footprint.
 """
 
 _roman_zodi_level_factor = 1.5
@@ -220,6 +233,8 @@ class RomanObsTable(ObsTable):
 
     # Default survey values.
     _default_survey_values = {
+        "ccd_pixel_width": _roman_detector_pixels,
+        "ccd_pixel_height": _roman_detector_pixels,
         "dark_current": _roman_dark_current,
         "pixel_scale": ROMAN_PIXEL_SCALE,
         "survey_name": "Roman",
@@ -282,6 +297,67 @@ class RomanObsTable(ObsTable):
                     after_component_delay_time=self.safe_get_survey_value("after_component_delay_time"),
                 )
             self._assign_time()
+
+    @classmethod
+    def from_detector_table(cls, table, make_detector_footprint=True, **kwargs):
+        """Construct a RomanObsTable object from a detector-level table, which has one row
+        per detector (SCA) per exposure instead of one row per pointing.
+
+        The table uses the same columns as the pointing-level APT table, except that the
+        RA and DEC columns (in degrees) give the center of each detector.
+
+        The footprint is oriented using the "rotation" column: the position angle of the
+        detector in degrees, as defined in `DetectorFootprint`. This is not derived from the
+        table's "PA" column, because that may be the angle of the spacecraft instead of the detector.
+
+        Parameters
+        ----------
+        table : pandas.core.frame.DataFrame
+            The table with one row per detector per exposure.
+        make_detector_footprint : bool, optional
+            If True, a square detector footprint will be created based on the survey values for
+            ccd_pixel_width, ccd_pixel_height, and pixel_scale. This cannot be used if a
+            detector_footprint is also provided.
+            Default: True
+        **kwargs : dict
+            Additional keyword arguments to pass to the RomanObsTable constructor.
+
+        Returns
+        -------
+        obstable : RomanObsTable
+            A RomanObsTable object containing the detector-level data.
+        """
+        if make_detector_footprint and kwargs.get("detector_footprint") is not None:
+            raise ValueError("Cannot provide a detector footprint if make_detector_footprint is True.")
+
+        # We need to use the radius of a single detector instead of the full field of view.
+        if "radius" not in kwargs:
+            kwargs["radius"] = _roman_detector_radius
+
+        # Copy the table, because the constructor adds columns to its input.
+        obstable = cls(table.copy(), **kwargs)
+
+        # All detectors have the same size, so they share a single footprint.
+        if make_detector_footprint:
+            detect_fp = DetectorFootprint.from_pixel_rect(
+                obstable.safe_get_survey_value("ccd_pixel_width"),
+                obstable.safe_get_survey_value("ccd_pixel_height"),
+                pixel_scale=obstable.safe_get_survey_value("pixel_scale"),
+            )
+            obstable.set_detector_footprint(detect_fp)
+
+        if not obstable.uses_footprint():
+            warnings.warn(
+                "Not using a detector footprint for a detector-level table. This may lead to "
+                "duplicate results for points near the edges of the detectors."
+            )
+        elif "rotation" not in obstable.columns:
+            warnings.warn(
+                "No 'rotation' column found in the detector-level table. Assuming a rotation of 0 "
+                "degrees, so matches near the edges of the detectors will be approximate."
+            )
+
+        return obstable
 
     def update_time(self):
         """
