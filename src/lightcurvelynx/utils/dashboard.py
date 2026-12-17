@@ -1,12 +1,45 @@
-"""Notebook dashboard for exploring simulated light curves."""
+"""Notebook dashboard for dynamically exploring a table of simulated
+light curves. This notebook requires the optional dashboard dependencies,
+which can be installed with:
 
+    pip install 'lightcurvelynx[dashboard]'
+"""
+
+import warnings
+
+import numpy as np
 import pandas as pd
+from matplotlib.colors import to_hex
+
+from lightcurvelynx.graph_state import GraphState
+from lightcurvelynx.utils.plotting import _build_colormap
 
 
-def _lightcurve_figure(lightcurve):
-    """Create an interactive Plotly figure for one light curve."""
+def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=None):
+    """Create an interactive Plotly figure for one light curve.
+
+    Parameters
+    ----------
+    lightcurve : pandas.DataFrame
+        A light curve containing ``mjd``, ``filter``, ``flux``, and ``fluxerr``
+        columns. This is the nested frame from a single row of the results.
+    model : BasePhysicalModel, optional
+        The model to evaluate for an overlay. If not provided, only the observed light
+        curve is shown.
+    graph_state : GraphState, optional
+        The selected object's sampled parameters, required with ``model``.
+    survey_info : list of SurveyInfo, optional
+        Surveys in simulation order, used to label the panels and determine the passbands
+        for each survey.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure
+        An interactive Plotly figure for the light curve.
+    """
     try:
         import plotly.graph_objects as go
+        from plotly.subplots import make_subplots
     except ModuleNotFoundError as exc:
         if exc.name != "plotly":
             raise
@@ -14,32 +47,131 @@ def _lightcurve_figure(lightcurve):
             "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
         ) from exc
 
-    fig = go.Figure()
-    for filter_name, observations in lightcurve.groupby("filter", sort=False, dropna=False):
-        fig.add_trace(
-            go.Scatter(
-                x=observations["mjd"].tolist(),
-                y=observations["flux"].tolist(),
-                customdata=observations[["fluxerr"]].to_numpy().tolist(),
-                error_y={"type": "data", "array": observations["fluxerr"].tolist(), "visible": True},
-                mode="markers",
-                name=str(filter_name),
-                hovertemplate=(
-                    "Filter: %{fullData.name}<br>MJD: %{x}<br>"
-                    "Flux: %{y} nJy<br>Flux error: %{customdata[0]} nJy<extra></extra>"
-                ),
+    # Check whether we are able to overlay the model. If so, precompute the times at
+    # which to evaluate the model.
+    if model is not None:
+        if graph_state is None or survey_info is None:
+            warnings.warn(
+                "Both graph_state and survey_info are required when model is provided. "
+                "Ignoring the model overlay."
             )
+            model = None
+        if graph_state.num_samples != 1:
+            raise ValueError("Only single-object graph_states are supported for plotting.")
+        model_times = np.linspace(lightcurve["mjd"].min(), lightcurve["mjd"].max(), 500)
+
+    # Extract the survey index from the light curve data frame. If it doesn't
+    # exist, assume all observations belong to the first survey.
+    if "survey_idx" in lightcurve:
+        survey_indices = lightcurve["survey_idx"].to_numpy()
+    else:
+        survey_indices = np.zeros(len(lightcurve), dtype=int)
+
+    # Break up all the data into per-survey groupings based on the survey_indices.
+    # (survey index, survey_name, light curve subset, passbands).
+    survey_data = []
+    titles = []
+    for idx in np.unique(survey_indices):
+        if not isinstance(idx, (int, np.integer)) or idx < 0:
+            raise ValueError(f"Survey index must be a nonnegative integer. Got: {idx}")
+        survey_name = survey_info[idx].survey_name if survey_info is not None else "unknown"
+        survey_passbands = survey_info[idx].passbands if survey_info is not None else None
+        survey_data.append((idx, survey_name, lightcurve[survey_indices == idx], survey_passbands))
+        titles.append(f"Survey {idx}: {survey_name}")
+
+    fig = make_subplots(rows=len(survey_data), cols=1, shared_xaxes=True, subplot_titles=titles)
+    for row, survey_tuple in enumerate(survey_data, start=1):
+        # Unpack the survey tuple into its components.
+        _, survey_name, survey_observations, survey_passbands = survey_tuple
+
+        # Create a legend for the current subplot row. This allows each subplot
+        # to have its own legend instead of all the subplot sharing one.
+        legend = "legend" if row == 1 else f"legend{row}"
+        fig.update_layout(
+            {
+                legend: {
+                    "title_text": "Filter",
+                    "x": 1.02,
+                    "xanchor": "left",
+                    "y": fig.get_subplot(row, 1).yaxis.domain[1],
+                    "yanchor": "top",
+                }
+            }
         )
+
+        # Get the list of unique filters for this survey and build the color map.
+        current_filters = np.unique(survey_observations["filter"])
+        colormap = _build_colormap(current_filters)
+
+        # Plot the observations for each filter in this survey's subplot.
+        for filter_name in current_filters:
+            observations = survey_observations[survey_observations["filter"] == filter_name]
+            name = f"{survey_name}_{filter_name}"
+            color = to_hex(colormap[filter_name])
+
+            # If we have the model (and graph state and survey passbands), evaluate the model
+            # fluxes and plot the overlay for the noise free model.
+            if model is not None and graph_state is not None and survey_passbands is not None:
+                flux = model.evaluate_bandfluxes(
+                    survey_passbands,
+                    model_times,
+                    np.full(len(model_times), filter_name),
+                    graph_state,
+                )
+                fig.add_trace(
+                    go.Scatter(
+                        x=model_times.tolist(),
+                        y=np.asarray(flux).tolist(),
+                        mode="lines" if len(model_times) > 1 else "markers",
+                        name=f"Model {name}",
+                        legend=legend,
+                        legendgroup=name,
+                        line={"color": color, "dash": "dash"},
+                        opacity=0.6,
+                        hovertemplate="MJD: %{x}<br>Model flux: %{y} nJy<extra>%{fullData.name}</extra>",
+                    ),
+                    row=row,
+                    col=1,
+                )
+
+            # Plot the sampled observations for this filter. We do this even if we don't have
+            # survey information or model.
+            fig.add_trace(
+                go.Scatter(
+                    x=observations["mjd"].tolist(),
+                    y=observations["flux"].tolist(),
+                    customdata=observations[["fluxerr"]].to_numpy().tolist(),
+                    error_y={"type": "data", "array": observations["fluxerr"].tolist(), "visible": True},
+                    mode="markers",
+                    name=name,
+                    legend=legend,
+                    legendgroup=name,
+                    marker={"color": color},
+                    hovertemplate=(
+                        "Filter: %{fullData.name}<br>MJD: %{x}<br>"
+                        "Flux: %{y} nJy<br>Flux error: %{customdata[0]} nJy<extra></extra>"
+                    ),
+                ),
+                row=row,
+                col=1,
+            )
+
+    # Add an overall title for the x-axis and y-axis.
+    fig.update_xaxes(title_text="Time (MJD)", row=len(survey_data), col=1)
+    fig.update_yaxes(title_text="Flux (nJy)")
     fig.update_layout(
-        xaxis_title="Time (MJD)",
-        yaxis_title="Flux (nJy)",
-        legend_title="Filter",
+        showlegend=True,
         dragmode="zoom",
     )
+
+    # If the figure contains multiple surveys, adjust the height accordingly.
+    if len(survey_data) > 1:
+        fig.update_layout(height=300 * len(survey_data))
+
     return fig
 
 
-def create_dashboard(results):
+def create_dashboard(results, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
     Select an object by its zero-based row position to see its metadata and
@@ -52,6 +184,13 @@ def create_dashboard(results):
         Nonempty simulation results containing a ``lightcurve`` column. Each
         light curve must have ``mjd``, ``filter``, ``flux``, and ``fluxerr``
         columns; fluxes and errors are in nJy.
+    model : BasePhysicalModel, optional
+        The model used for the simulation. If supplied, evaluate and plot
+        noise-free curves using the selected row's saved ``params``.
+    survey_info : SurveyInfo or list of SurveyInfo, optional
+        The surveys used for the simulation, in their original order. Required
+        with ``model``. Multiple surveys are shown in vertically stacked plots
+        with linked time axes, even when a survey has no observations.
 
     Returns
     -------
@@ -75,32 +214,60 @@ def create_dashboard(results):
         ) from exc
     from IPython.display import display
 
-    if len(results) == 0:
+    # Do basic validation of the input results.
+    num_results = len(results)
+    if num_results == 0:
         raise ValueError("Cannot explore empty simulation results.")
     if "lightcurve" not in results.columns:
         raise ValueError("Simulation results must contain a 'lightcurve' column.")
+    if model is not None and "params" not in results.columns:
+        raise ValueError("Saved 'params' are required when a model is provided.")
+    if model is not None and survey_info is None:
+        raise ValueError("Survey info is required when a model is provided.")
 
+    # Add a slider to select which object to display.
     selector = widgets.IntSlider(
-        value=0, min=0, max=len(results) - 1, description="Object row", continuous_update=False
+        value=0,
+        min=0,
+        max=num_results - 1,
+        description=f"Object (of {num_results})",
+        continuous_update=False,
     )
     output = widgets.Output()
 
+    # Create the actual dashboard layout and interaction logic.
     def show_object(position):
         with output:
             output.clear_output(wait=True)
             metadata = {
                 column: results[column].iloc[position]
                 for column in results.columns
-                if column not in ("lightcurve", "spectra")
+                if column not in ("lightcurve", "spectra", "params")
             }
-            display(pd.Series(metadata, name=f"Object row {position}"))
+            display(pd.Series(metadata))
+
+            # Try to retrieve the lightcurve for the current object. If it is missing or empty,
+            # create an empty DataFrame for the plotting.
             lightcurve = results["lightcurve"].iloc[position]
-            if lightcurve is None or lightcurve is pd.NA:
-                print("No light-curve observations for this object.")
-            elif lightcurve.empty:
-                print("No light-curve observations for this object.")
-            else:
-                display(_lightcurve_figure(lightcurve))
+            if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
+                lightcurve = pd.DataFrame(columns=["mjd", "flux", "fluxerr", "filter"])
+
+            # If there is a params column and a model, create a GraphState from the saved parameters.
+            graph_state = None
+            if model is not None and "params" in results.columns:
+                params = results["params"].iloc[position]
+                if params is not None:
+                    graph_state = GraphState.from_dict(params) if model is not None else None
+
+            # Display the light curve subplot(s).
+            display(
+                _lightcurve_figure(
+                    lightcurve,
+                    model=model,
+                    graph_state=graph_state,
+                    survey_info=survey_info,
+                )
+            )
 
     selector.observe(lambda change: show_object(change["new"]), names="value")
     show_object(selector.value)

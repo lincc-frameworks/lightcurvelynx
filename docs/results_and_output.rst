@@ -149,6 +149,26 @@ selection, install the optional dependencies with
 The selector uses zero-based row positions, not DataFrame index labels. The
 dashboard displays object metadata and plots one light curve at a time; rows
 without light-curve observations are identified in the output.
+When observations come from multiple surveys, they appear in vertically stacked
+panels with linked time axes and a separate filter legend for each survey.
+Colors follow the same per-survey filter mapping as ``plot_lightcurves()``.
+Pass the original survey information to label the
+panels and include surveys with no observations for the selected object:
+
+.. code-block:: python
+
+    create_dashboard(results, survey_info=[survey_info1, survey_info2])
+
+To overlay noise-free model curves, provide the original model and survey information.
+The dashboard reconstructs each selected object's state from its saved ``params``
+and evaluates the model over the observed MJD range:
+
+.. code-block:: python
+
+    create_dashboard(results, model=model, survey_info=survey_info)
+
+For multiple surveys, pass a list of SurveyInfo objects in the same order as the
+original surveys. The dashboard plots separate curves for each survey and filter.
 For a self-contained example, see the :doc:`interactive dashboard notebook
 <notebooks/interactive_dashboard>`.
 

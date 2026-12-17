@@ -43,7 +43,7 @@ dependencies = [
 [project.optional-dependencies]
 dashboard = [
     "ipywidgets",
-    "plotly",
+    "plotly>=5.15",
 ]
 dev = [
     "asv==0.6.6", # Used to compute performance benchmarks
@@ -60,7 +60,7 @@ dev = [
     "networkx",  # Used for graph visualization
     "onnx",  # Used to build test models for the uncle-val noise model
     "onnxruntime",  # Used by the uncle-val noise model
-    "plotly",  # Interactive notebook dashboard plots
+    "plotly>=5.15",  # Interactive notebook dashboard plots
     "pre-commit", # Used to run checks before finalizing a git commit
     "pytest",
     "pytest-cov", # Used to report total code coverage
@@ -82,7 +82,7 @@ all = [
     "mosfit>=2.1",  # Used for physical models of transients
     "networkx",  # Used for graph visualization
     "onnxruntime",  # Used by the uncle-val noise model
-    "plotly",
+    "plotly>=5.15",
     "pzflow>=4.0",
     "synphot",  # used for SED modeling tests
     "VBMicrolensing",  # used for microlensing tests
