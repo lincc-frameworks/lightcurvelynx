@@ -424,44 +424,58 @@ class LFBOTModel(SEDModel, CiteClass):
         tmin_days=0.001,
         tmax_days=None,
         n_times=300,
-        observer_frame_result=True,
     ):
         """Estimate the peak time and peak flux in each band.
-        Not sure if this should account for redshift???
+
+        Note
+        ----
+        The parameters mix rest frame and observer frame as needed. Please
+        pay attention to the descriptions below.
 
         Parameters
         ----------
         graph_state : GraphState
             An object mapping graph parameters to their values.
         band_wavelengths : dict, optional
-            Maps band name -> effective wavelength (Angstroms). Defaults to LSST ugrizy.
+            Maps band name -> effective wavelength (Angstroms) in the observer frame.
+            Observer frame is used to be consistent with the instrument's perspective.
+            Defaults to LSST ugrizy.
         tmin_days : float, optional
-            The start of the search window in days since t0 in the rest frame.
+            The start of the search window in days since t0 in the rest frame. Rest frame
+            is used to be consistent with model's inherent timescales.
             Default: 0.001
         tmax_days : float, optional
             The end of the search window in days since t0 in the rest frame. If None, the
             end point is set to 2x the slow diffusion-time estimate, sqrt(kappa M / (4 pi v c)).
+            The rest frame is used to be consistent with model's inherent timescales.
             Default: None
         n_times : int, optional
             Number of log-spaced grid points.
             Default: 300
-        observer_frame_result : bool, optional
-            If True, return peak times (relative to t0) and fluxes in the observer frame
-            (applying redshift). If False, return times and fluxes in the rest frame (no
-            redshift applied).
-            Default: True
 
         Returns
         -------
         peaks : dict
-            band -> {"t_peak_days": float, "flux_nJy": float, "at_edge": bool}.
-            where t_peak_days is the phase (time since t0) in days, either in the observer frame
-            or rest frame depending on the observer_frame flag; flux_nJy is the peak flux in nJy;
-            at_edge is True if the peak landed on the grid boundary, meaning the search window
-            should be widened.
+            Each band maps to a dictionary with the following keys:
+            * t_peak_rest: The phase (time since t0) in days in the rest frame.
+            * t_peak_obs: The phase (time since t0) in days in the observer frame.
+            * flux_nJy_rest: The peak flux in nJy in the rest frame.
+            * flux_nJy_obs: The peak flux in nJy in the observer frame.
+            * wave_rest: The rest-frame wavelength (Angstroms) at which the peak flux
+              was evaluated.
+            * wave_obs: The observer-frame wavelength (Angstroms) at which the peak flux
+              was evaluated.
+            * at_edge: True if the peak landed on the grid boundary, meaning the search
+              window should be widened.
         """
         if graph_state.num_samples != 1:
             raise ValueError("peak_fluxes currently only supports a single sample in graph_state.")
+        params = self.get_local_params(graph_state)
+
+        # Redshift is autoset to None if it isn't set, so we need to explicitly handle that case.
+        redshift = params.get("redshift")
+        if redshift is None:
+            redshift = 0.0
 
         LSST_EFF_WAVELENGTHS = {  # approximate effective wavelengths, Angstroms
             "u": 3671.0,
@@ -473,50 +487,38 @@ class LFBOTModel(SEDModel, CiteClass):
         }
         if band_wavelengths is None:
             band_wavelengths = LSST_EFF_WAVELENGTHS
-        params = self.get_local_params(graph_state)
 
         # Compute the bounds and time samples in phase (rest-frame relative to t0). We use rest frame
         # for the bounds because the computed max peak time is for the unstretched light curve.
+        # We also compute the observer frame for the results.
         if tmax_days is None:
             t_slow = np.sqrt(
                 (params["kap_slow"] * params["Mslow"] * _M_SUN_CGS) / (4 * np.pi * params["vslow"] * _C_CGS)
             )
             tmax_days = 2 * t_slow / 86400.0
         t_days_rest = np.geomspace(tmin_days, tmax_days, n_times)
+        t_days_obs = t_days_rest * (1 + redshift)
 
-        # Get the list of effective wavelengths (in observer frame) for each band.
+        # Get the list of effective wavelengths (in observer frame) for each band. And
+        # transform them to rest-frame wavelengths.
         names = list(band_wavelengths)
         wl_obs = np.array([band_wavelengths[b] for b in names])
-
-        # If we are returning observer-frame results, we need to account for redshift.
-        # t_days is already in rest frame, but we need rest frame wavelengths.
-        redshift = params.get("redshift", None)
-        if observer_frame_result:
-            if redshift is None:
-                raise ValueError("Observer-frame requested but 'redshift' not found in graph_state.")
-            wl = wl_obs / (1 + redshift)
-        else:
-            # Use the rest-frame wavelengths directly.
-            wl = wl_obs
+        wl_rest = wl_obs / (1 + redshift)
 
         # Evaluate the ODE once with all times and wavelengths in the rest frame.
-        flux = self.compute_sed(params["t0"] + t_days_rest, wl, graph_state)
+        # Also convert them to the observer frame.
+        flux_rest = self.compute_sed(params["t0"] + t_days_rest, wl_rest, graph_state)
+        flux_obs = rest_to_obs_flux(flux_rest, redshift)
 
-        # If we want the observer-frame results, convert both the flux and the phases from
-        # rest-frame to observer-frame. Note this is NOT dividing by (1 + redshift) because
-        # we are working in f_nu units. See the note in rest_to_obs_flux for details.
-        if observer_frame_result:
-            flux = rest_to_obs_flux(flux, redshift)
-            t_days = t_days_rest * (1 + redshift)
-        else:
-            # Use the rest-frame times directly.
-            t_days = t_days_rest
-
-        idx = np.argmax(flux, axis=0)
+        idx = np.argmax(flux_rest, axis=0)
         return {
             b: {
-                "t_peak_days": float(t_days[j]),
-                "flux_nJy": float(flux[j, k]),
+                "t_peak_rest": float(t_days_rest[j]),
+                "t_peak_obs": float(t_days_obs[j]),
+                "flux_nJy_rest": float(flux_rest[j, k]),
+                "flux_nJy_obs": float(flux_obs[j, k]),
+                "wave_rest": float(wl_rest[k]),
+                "wave_obs": float(wl_obs[k]),
                 "at_edge": bool(j in (0, n_times - 1)),
             }
             for k, (b, j) in enumerate(zip(names, idx, strict=False))
