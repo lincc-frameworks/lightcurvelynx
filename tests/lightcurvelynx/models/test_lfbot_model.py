@@ -201,6 +201,63 @@ def test_peak_fluxes_grid_and_edges():
         assert results[band]["at_edge"]
 
 
+def test_peak_fluxes_vs_evaluate_sed():
+    """Do a manual comparison vs evaluate_sed (which handles the redshift internally)."""
+    t0 = 50
+    redshift = 0.25
+    model = LFBOTModel(
+        WR_mass=10,
+        BH_mass=10,
+        t0=t0,
+        redshift=redshift,
+        cosmology=Planck18,
+    )
+    state = model.sample_parameters()
+
+    # Use a series of observer-frame wavelengths for the test.
+    wavelengths = np.arange(4_000, 10_000, 50)
+    bands = {f"wave_{wl}": wl for wl in wavelengths}
+
+    # Manually define the rest times and convert them back to observer-frame times.
+    # We use a lot of sample points to accurately capture the peak fluxes.
+    tmin_days = 0.01
+    tmax_days = 80.0
+    n_times = 10_000
+    times_rest = np.geomspace(tmin_days, tmax_days, n_times)
+    time_obs = times_rest * (1 + redshift)
+
+    # Compute the fluxes via evaluate_sed for each band and time. This takes the observer
+    # frame times and wavelengths and returns the corresponding observer-frame fluxes.
+    fluxes = model.evaluate_sed(
+        times=time_obs + t0,  # Sample times in observer-frame MJD
+        wavelengths=wavelengths,
+        graph_state=state,
+    )
+
+    # Compute the peak fluxes using the peak_fluxes method for comparison.
+    results = model.peak_fluxes(
+        state,
+        band_wavelengths=bands,
+        tmin_days=tmin_days,  # Time bounds in rest-frame phase
+        tmax_days=tmax_days,  # Time bounds in rest-frame phase
+        n_times=n_times,
+    )
+
+    # Check that for each band the peak flux and time both match the
+    # maximum values from evaluate_sed.
+    for idx, wavelength in enumerate(wavelengths):
+        band = f"wave_{wavelength}"
+        peak_flux = results[band]["flux_nJy_obs"]
+        max_flux = np.max(fluxes[:, idx])
+        assert np.isclose(peak_flux, max_flux, rtol=1e-5)
+
+        # Also check that the peak occurs at the correct time.
+        peak_time = results[band]["t_peak_obs"]
+        max_flux_idx = np.argmax(fluxes[:, idx])
+        expected_peak_time = time_obs[max_flux_idx]
+        assert np.isclose(peak_time, expected_peak_time, rtol=1e-5)
+
+
 def test_peak_fluxes_no_redshift():
     """Check that we find peaks in each band and correctly handle at_edge."""
     model = LFBOTModel(WR_mass=10, BH_mass=10, t0=50, distance=1.0, node_label="model")
