@@ -7,6 +7,7 @@ from citation_compass import CiteClass
 from scipy.integrate import solve_ivp
 
 from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
+from lightcurvelynx.astro_utils.passbands import PassbandGroup
 from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.models.physical_model import SEDModel
@@ -418,64 +419,85 @@ class LFBOTModel(SEDModel, CiteClass):
     def peak_fluxes(
         self,
         graph_state,
-        band_wavelengths=None,
+        *,
+        passbands=None,
         tmin_days=0.001,
         tmax_days=None,
         n_times=300,
     ):
         """Estimate the peak time and peak flux in each band.
-        Not sure if this should account for redshift???
 
         Parameters
         ----------
         graph_state : GraphState
             An object mapping graph parameters to their values.
-        band_wavelengths : dict, optional
-            Maps band name -> effective wavelength (Angstroms). Defaults to LSST ugrizy.
-        tmin_days, tmax_days : float, optional
-            Search window in days since t0. If tmax_days is None, it is set to 2x the
-            slow diffusion-time estimate, sqrt(kappa M / (4 pi v c)).
-        n_times : int
+        passbands : PassbandGroup, optional
+            The passband group containing the passbands to consider.
+            If not provided, defaults to LSST filters (ugrizy).
+        tmin_days : float, optional
+            The start of the search window in days since t0 in the rest frame. Rest frame
+            is used to be consistent with model's inherent timescales.
+            Default: 0.001
+        tmax_days : float, optional
+            The end of the search window in days since t0 in the rest frame. If None, the
+            end point is set to 2x the slow diffusion-time estimate, sqrt(kappa M / (4 pi v c)).
+            The rest frame is used to be consistent with model's inherent timescales.
+            Default: None
+        n_times : int, optional
             Number of log-spaced grid points.
+            Default: 300
 
         Returns
         -------
         peaks : dict
-            band -> {"t_peak_days": float, "flux_nJy": float, "at_edge": bool}.
-            at_edge is True if the peak landed on the grid boundary, meaning the
-            search window should be widened.
+            Each band maps to a dictionary with the following keys:
+            * t_peak_rest: The phase (time since t0) in days in the rest frame.
+            * t_peak_obs: The phase (time since t0) in days in the observer frame.
+            * flux_nJy: The peak flux in nJy in the observer frame.
+            * at_edge: True if the peak landed on the grid boundary, meaning the search
+              window should be widened.
         """
-        LSST_EFF_WAVELENGTHS = {  # approximate effective wavelengths, Angstroms
-            "u": 3671.0,
-            "g": 4827.0,
-            "r": 6223.0,
-            "i": 7546.0,
-            "z": 8691.0,
-            "y": 9712.0,
-        }
-        if band_wavelengths is None:
-            band_wavelengths = LSST_EFF_WAVELENGTHS
+        if graph_state.num_samples != 1:
+            raise ValueError("peak_fluxes currently only supports a single sample in graph_state.")
         params = self.get_local_params(graph_state)
 
+        # Redshift is autoset to None if it isn't set, so we need to explicitly handle that case.
+        redshift = params.get("redshift")
+        if redshift is None or not self.apply_redshift:
+            redshift = 0.0
+
+        # Compute the bounds and time samples in phase (rest-frame relative to t0). We use rest frame
+        # for the bounds because the computed max peak time is for the unstretched light curve.
+        # We also compute the observer frame for the results.
         if tmax_days is None:
-            c = const.c.cgs.value
-            msun = const.M_sun.cgs.value
-            t_slow = np.sqrt(params["kap_slow"] * params["Mslow"] * msun / (4 * np.pi * params["vslow"] * c))
+            t_slow = np.sqrt(
+                (params["kap_slow"] * params["Mslow"] * _M_SUN_CGS) / (4 * np.pi * params["vslow"] * _C_CGS)
+            )
             tmax_days = 2 * t_slow / 86400.0
+        t_days_rest = np.geomspace(tmin_days, tmax_days, n_times)
+        t_days_obs = t_days_rest * (1 + redshift)
 
-        t_days = np.geomspace(tmin_days, tmax_days, n_times)
-        names = list(band_wavelengths)
-        wl = np.array([band_wavelengths[b] for b in names])
+        if passbands is None:
+            passbands = PassbandGroup.from_preset("LSST")
 
-        # Evaluate the ODE once and all bands together: shape (n_times, n_bands)
-        flux = self.compute_sed(params["t0"] + t_days, wl, graph_state)
+        # Compute the peak flux for each filter in the observer frame (evaluate_bandfluxes
+        # handles redshift natively). Since evaluate_bandfluxes loops over unique filters,
+        # we just loop over them here without a major change in speed.
+        results = {}
+        for filter in passbands.filters:
+            band_fluxes = self.evaluate_bandfluxes(
+                passbands,  # Passband data in observer frame.
+                params["t0"] + t_days_obs,  # Time in the observer frame (MJD)
+                np.full(n_times, filter),  # All obs in one filter.
+                graph_state,
+            )
 
-        idx = np.argmax(flux, axis=0)
-        return {
-            b: {
-                "t_peak_days": float(t_days[j]),
-                "flux_nJy": float(flux[j, k]),
-                "at_edge": bool(j in (0, n_times - 1)),
+            max_idx = np.argmax(band_fluxes, axis=0)
+            results[filter] = {
+                "t_peak_rest": float(t_days_rest[max_idx]),
+                "t_peak_obs": float(t_days_obs[max_idx]),
+                "flux_nJy": float(band_fluxes[max_idx]),
+                "at_edge": bool(max_idx in (0, n_times - 1)),
             }
-            for k, (b, j) in enumerate(zip(names, idx, strict=False))
-        }
+
+        return results
