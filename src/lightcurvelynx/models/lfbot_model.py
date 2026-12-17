@@ -463,7 +463,7 @@ class LFBOTModel(SEDModel, CiteClass):
 
         # Redshift is autoset to None if it isn't set, so we need to explicitly handle that case.
         redshift = params.get("redshift")
-        if redshift is None:
+        if redshift is None or not self.apply_redshift:
             redshift = 0.0
 
         # Compute the bounds and time samples in phase (rest-frame relative to t0). We use rest frame
