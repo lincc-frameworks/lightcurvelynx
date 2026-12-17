@@ -14,6 +14,11 @@ the intrinsic SED.
 Requires MOSFiT >= 2.1, which is the first release to provide ``mosfit.lynx``.
 """
 
+import json
+import os
+import tempfile
+import weakref
+
 import numpy as np
 from citation_compass import CiteClass
 from scipy.interpolate import RegularGridInterpolator
@@ -94,9 +99,16 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
         grids and return an array with shape ``(len(phases), len(wavelengths))``.
         Mostly useful for testing and for sharing a single expensive MOSFiT model
         between several LightCurveLynx nodes.
+    parameter_ranges : dict, optional
+        Overrides of MOSFiT's allowed range for individual free parameters, as a dictionary
+        mapping the MOSFiT parameter name to a ``(min_value, max_value)`` tuple in the
+        parameter's own units, such as ``{"lphoto": (0.0, 4.0)}``. Parameters that are not
+        listed keep MOSFiT's range. Use this to simulate from parameters that were fit with
+        different ranges than the installed MOSFiT's defaults (see the Note below).
     **kwargs : dict, optional
         Any additional keyword arguments, including those passed through to
-        ``LynxSource`` such as ``parameter_path``.
+        ``LynxSource``. One of these is ``parameter_path``, the path of a MOSFiT
+        ``parameters.json`` file to use in place of the model's default one.
 
     Note
     ----
@@ -104,6 +116,14 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
     call to ``compute_sed`` and then reused. Because MOSFiT would rebuild that model for
     every new grid, this wrapper never re-grids: it evaluates on ``phases`` and
     ``wavelengths`` and linearly interpolates the result, returning zero outside them.
+
+    Every free parameter of a MOSFiT model has an allowed range, set in the model's
+    ``parameters.json`` file, and MOSFiT clips a value outside that range to the nearest
+    bound. The ranges have changed between MOSFiT releases, so parameters from a fit made
+    with an older release can fall outside the installed release's ranges. Simulating a
+    clipped value would silently produce a different object than the one requested, so this
+    wrapper raises a ``ValueError`` instead. Widen the range with ``parameter_ranges`` to
+    simulate the value.
     """
 
     # Keyword arguments that are forwarded to LynxSource rather than to the superclass.
@@ -118,6 +138,7 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
         wavelengths=None,
         time_extrapolation=None,
         source=None,
+        parameter_ranges=None,
         **kwargs,
     ):
         # Check that the parameters passed in the dictionary and keyword arguments do not
@@ -172,8 +193,26 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
             if np.any(np.diff(grid) <= 0.0):
                 raise ValueError(f"MOSFiTWrapperModel's {name} must be strictly increasing.")
 
+        # Check the overrides of MOSFiT's parameter ranges. They are applied when the source is built.
+        self.parameter_ranges = {}
+        for name, bounds in (parameter_ranges or {}).items():
+            if np.size(bounds) != 2 or not bounds[0] < bounds[1]:
+                raise ValueError(
+                    f"parameter_ranges['{name}'] must be a (min_value, max_value) pair with "
+                    f"min_value < max_value. Received {bounds}."
+                )
+            self.parameter_ranges[name] = (float(bounds[0]), float(bounds[1]))
+        if self.parameter_ranges and source is not None:
+            raise ValueError(
+                "parameter_ranges cannot be applied to an already-constructed source. Build the "
+                "source with the ranges you need, or let MOSFiTWrapperModel build it."
+            )
+
         # The underlying MOSFiT source, built lazily on first use.
         self._source = source
+
+        # The range MOSFiT allows for each of its free parameters, read from the source on first use.
+        self._mosfit_ranges = None
 
         # A single entry cache of the interpolator for the last SED computed on the grid,
         # so that the repeated compute_sed() calls made during extrapolation neither re-run
@@ -259,13 +298,107 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
                     "`mosfit.lynx` module. For example, you can install it with `pip install mosfit`."
                 ) from err
 
+            source_kwargs = dict(self._source_kwargs)
+            if self.parameter_ranges:
+                source_kwargs["parameter_path"] = self._write_parameter_file()
             self._source = LynxSource(
                 model=self.model_name,
                 phases=self.phases,
                 wavelengths=self.wavelengths,
-                **self._source_kwargs,
+                **source_kwargs,
             )
         return self._source
+
+    def _write_parameter_file(self):
+        """Write a MOSFiT parameter file that applies ``parameter_ranges`` and return its path.
+
+        MOSFiT reads a model's parameter ranges from a single ``parameters.json`` file, so the
+        overrides are applied to a copy of the file MOSFiT would otherwise have read. The copy
+        is a temporary file that is removed when this object is garbage collected. (MOSFiT
+        reads the file again whenever it rebuilds the model, so it has to outlive this call.)
+
+        Returns
+        -------
+        path : str
+            The path of the temporary parameter file.
+        """
+        import mosfit
+
+        # Find the parameter file the same way that MOSFiT does (see mosfit.model.Model).
+        requested = self._source_kwargs.get("parameter_path", "parameters.json")
+        model_dir = os.path.join(os.path.dirname(mosfit.__file__), "models", self.model_name)
+        candidates = [
+            requested,
+            "parameters.json",
+            os.path.join(model_dir, requested),
+            os.path.join(model_dir, "parameters.json"),
+        ]
+        base_path = next((path for path in candidates if os.path.isfile(path)), None)
+        if base_path is None:
+            raise ValueError(f"No MOSFiT parameter file found for model '{self.model_name}'.")
+        with open(base_path) as file:
+            ranges = json.load(file)
+
+        unknown = sorted(set(self.parameter_ranges) - set(ranges))
+        if unknown:
+            raise ValueError(
+                f"parameter_ranges names parameters that have no range in MOSFiT model "
+                f"'{self.model_name}': {', '.join(unknown)}. The parameters with ranges are: "
+                f"{', '.join(sorted(ranges))}."
+            )
+        for name, (min_value, max_value) in self.parameter_ranges.items():
+            ranges[name]["min_value"] = min_value
+            ranges[name]["max_value"] = max_value
+
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".json", prefix="lightcurvelynx_mosfit_", delete=False
+        ) as file:
+            json.dump(ranges, file)
+        weakref.finalize(self, os.remove, file.name)
+        return file.name
+
+    def _check_parameter_ranges(self, values):
+        """Raise an error if MOSFiT would clip any of the given parameter values.
+
+        The ranges are the ones MOSFiT itself reports for the model it has built (through
+        ``LynxSource.parameter_manifest``), which are the bounds it clips to. A source that
+        does not report ranges is not checked.
+
+        Parameters
+        ----------
+        values : dict
+            A dictionary mapping MOSFiT parameter name to its value for this sample.
+
+        Raises
+        ------
+        ValueError
+            If a value is outside the range MOSFiT allows for that parameter.
+        """
+        if self._mosfit_ranges is None:
+            self._mosfit_ranges = {}
+            if hasattr(self.source, "parameter_manifest"):
+                for entry in self.source.parameter_manifest(include_fixed=False):
+                    if entry["min_value"] is not None and entry["max_value"] is not None:
+                        self._mosfit_ranges[entry["task"]] = (entry["min_value"], entry["max_value"])
+
+        for name, value in values.items():
+            if name not in self._mosfit_ranges:
+                continue
+            min_value, max_value = self._mosfit_ranges[name]
+            value = float(value)
+            # The reported bounds have been through a log and an exp for logarithmic
+            # parameters, so a value at a bound is compared with a tolerance.
+            if min_value <= value <= max_value or np.isclose(value, [min_value, max_value], rtol=1e-9).any():
+                continue
+            new_range = (min(min_value, value), max(max_value, value))
+            raise ValueError(
+                f"The value {value:g} of MOSFiT parameter '{name}' is outside the range "
+                f"[{min_value:g}, {max_value:g}] that MOSFiT model '{self.model_name}' allows. "
+                f"MOSFiT would clip it to the nearest bound and so simulate a different object. "
+                f"To simulate this value, widen the range with the parameter_ranges argument: "
+                f"MOSFiTWrapperModel('{self.model_name}', parameter_ranges={{'{name}': "
+                f"({new_range[0]!r}, {new_range[1]!r})}}, ...)."
+            )
 
     def _grid_interpolator(self, graph_state):
         """Evaluate MOSFiT on the internal grid and return an interpolator over the result.
@@ -293,6 +426,9 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
         cache_key = tuple(float(fn_args[name]) for name in self.source_param_names)
         if self._cached_params is not None and cache_key == self._cached_params:
             return self._cached_interpolator
+
+        # MOSFiT clips out-of-range values without raising an error, so check them first.
+        self._check_parameter_ranges(fn_args)
 
         # Ask for the grids explicitly rather than relying on the ones the source was
         # built with, so that the requested grids and the shape check below are always
