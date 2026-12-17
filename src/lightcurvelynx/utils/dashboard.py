@@ -91,6 +91,7 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
             {
                 legend: {
                     "title_text": "Filter",
+                    "traceorder": "normal",
                     "x": 1.02,
                     "xanchor": "left",
                     "y": fig.get_subplot(row, 1).yaxis.domain[1],
@@ -126,9 +127,10 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
                         name=f"Model {name}",
                         legend=legend,
                         legendgroup=name,
+                        legendrank=1,
                         line={"color": color, "dash": "dash"},
                         opacity=0.6,
-                        hovertemplate="MJD: %{x}<br>Model flux: %{y} nJy<extra>%{fullData.name}</extra>",
+                        hovertemplate="%{fullData.name}<br>MJD: %{x}<br>Model flux: %{y} nJy<extra></extra>",
                     ),
                     row=row,
                     col=1,
@@ -143,12 +145,13 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
                     customdata=observations[["fluxerr"]].to_numpy().tolist(),
                     error_y={"type": "data", "array": observations["fluxerr"].tolist(), "visible": True},
                     mode="markers",
-                    name=name,
+                    name=f"Obs {name}",
                     legend=legend,
                     legendgroup=name,
+                    legendrank=0,
                     marker={"color": color},
                     hovertemplate=(
-                        "Filter: %{fullData.name}<br>MJD: %{x}<br>"
+                        "%{fullData.name}<br>MJD: %{x}<br>"
                         "Flux: %{y} nJy<br>Flux error: %{customdata[0]} nJy<extra></extra>"
                     ),
                 ),
@@ -162,6 +165,7 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
     fig.update_layout(
         showlegend=True,
         dragmode="zoom",
+        hoverlabel=dict(bgcolor="white", font_color="black"),
     )
 
     # If the figure contains multiple surveys, adjust the height accordingly.
@@ -230,7 +234,7 @@ def create_dashboard(results, model=None, survey_info=None):
         value=0,
         min=0,
         max=num_results - 1,
-        description=f"Object (of {num_results})",
+        description="Result:",
         continuous_update=False,
     )
     output = widgets.Output()
@@ -239,12 +243,20 @@ def create_dashboard(results, model=None, survey_info=None):
     def show_object(position):
         with output:
             output.clear_output(wait=True)
+
+            # Display basic metadata for the current object.
+            print(f"Metadata for object {position} (of {num_results})")
+            print("-" * 40)
             metadata = {
                 column: results[column].iloc[position]
                 for column in results.columns
                 if column not in ("lightcurve", "spectra", "params")
             }
             display(pd.Series(metadata))
+
+            # If there is a params column and a model, create a GraphState from the saved parameters.
+            params = results["params"].iloc[position] if "params" in results.columns else None
+            graph_state = GraphState.from_dict(params) if params is not None and model is not None else None
 
             # Try to retrieve the lightcurve for the current object. If it is missing or empty,
             # create an empty DataFrame for the plotting.
