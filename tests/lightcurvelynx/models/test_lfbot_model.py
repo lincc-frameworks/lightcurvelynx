@@ -115,11 +115,6 @@ def test_lfbot_model_parameter_sampling():
 
     model = LFBOTModel(t0=0, node_label="model")
     state = model.sample_parameters(num_samples=1)
-    assert state["mw"]["distance_pc"] > 0
-    assert state["mw"]["ra"] >= 0
-    assert state["mw"]["ra"] <= 360
-    assert state["mw"]["dec"] >= -90
-    assert state["mw"]["dec"] <= 90
 
     # parameters should all be positive
     assert state["model"]["WR_mass"] > 0
@@ -148,12 +143,17 @@ def test_lfbot_flare_model_warnings():
     Test we get a warning if we do not provide distance but provide
     redshift and cosmology.
     """
-
-    with pytest.warns(UserWarning):
+    with pytest.warns(UserWarning):  # Redshift with no cosmology
         _ = LFBOTModel(
-            redshift=0.01,
-            cosmology=Planck18,
             t0=0,
+            redshift=0.01,
+        )
+    with pytest.warns(UserWarning):  # Redshift and distance provided
+        _ = LFBOTModel(
+            t0=0,
+            redshift=0.01,
+            distance=10.0,  # 10 parsec
+            cosmology=Planck18,
         )
 
     with warnings.catch_warnings():
@@ -164,3 +164,83 @@ def test_lfbot_flare_model_warnings():
             t0=0,
             distance=10.0,  # 10 parsec
         )
+
+
+def test_lfbot_peak_fluxes():
+    """Check that we find peaks in each band."""
+    model = LFBOTModel(
+        WR_mass=10,
+        BH_mass=10,
+        t0=50,
+        redshift=0.1,
+        cosmology=Planck18,
+    )
+    state = model.sample_parameters()
+
+    # Use the default LSST bandpasses.
+    results = model.peak_fluxes(state)
+    assert set(results.keys()) == {"u", "g", "r", "i", "z", "y"}
+
+    for band_results in results.values():
+        assert band_results["flux_nJy"] > 0
+        assert band_results["t_peak_rest"] > 0
+        assert band_results["t_peak_obs"] > band_results["t_peak_rest"]
+        assert not band_results["at_edge"]
+
+
+@pytest.mark.parametrize("redshift", [0.0, 0.25, 0.5, 1.0])
+def test_lfbot_peak_fluxes_given(redshift, monkeypatch):
+    """Check that we find peaks in each band given a fixed SED."""
+    model = LFBOTModel(
+        WR_mass=10,
+        BH_mass=10,
+        t0=50,
+        redshift=redshift,
+        cosmology=Planck18,
+    )
+    state = model.sample_parameters()
+
+    # Monkeypatch the SED to a fixed list of values for each of the wavelengths.
+    _given_bandfluxes = {
+        "u": np.array([1.0, 1.0, 1.1, 1.2, 1.4, 1.5, 2.0, 1.6, 1.3, 1.0]),
+        "g": np.array([0.0, 0.0, 0.0, 0.2, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0]),
+        "r": np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.01, 0.0]),
+        "i": np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        "z": np.array([10.0, 10.0, 10.1, 9.9, 9.0, 9.5, 9.4, 9.2, 9.1, 9.0]),
+        "y": np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 10.0]),
+    }
+
+    def fixed_bandfluxes(passbands, times, filters, state):
+        if len(times) != 10:
+            raise ValueError("Expected 10 time points")
+
+        unique_filters = np.unique(filters)
+        if len(unique_filters) != 1:
+            raise ValueError("Expected a single filter")
+        filter = unique_filters[0]
+
+        return _given_bandfluxes[filter]
+
+    monkeypatch.setattr(model, "evaluate_bandfluxes", fixed_bandfluxes)
+
+    # Compute the times that the peak_fluxes method will sample.
+    tmin_days = 0.1
+    tmax_days = 1.0
+    n_times = 10
+    sampled_rest_times = np.geomspace(tmin_days, tmax_days, n_times)
+
+    # Use the default LSST bandpasses.
+    results = model.peak_fluxes(
+        state,
+        tmin_days=tmin_days,
+        tmax_days=tmax_days,
+        n_times=n_times,
+    )
+    assert len(results) == 6  # LSST bands: u, g, r, i, z, y
+
+    for band, flux in _given_bandfluxes.items():
+        max_idx = np.argmax(flux)
+        assert results[band]["flux_nJy"] == flux[max_idx]
+        assert results[band]["t_peak_rest"] == pytest.approx(sampled_rest_times[max_idx])
+        assert results[band]["t_peak_obs"] == pytest.approx(sampled_rest_times[max_idx] * (1 + redshift))
+        assert results[band]["at_edge"] == (band == "y" or band == "i")

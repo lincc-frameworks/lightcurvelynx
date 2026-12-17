@@ -7,9 +7,9 @@ from citation_compass import CiteClass
 from scipy.integrate import solve_ivp
 
 from lightcurvelynx.astro_utils.black_body import eval_blackbody_aa_k
+from lightcurvelynx.astro_utils.passbands import PassbandGroup
 from lightcurvelynx.math_nodes.basic_math_node import BasicMathNode
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
-from lightcurvelynx.math_nodes.ra_dec_sampler import MilkyWayCoordSampler
 from lightcurvelynx.models.physical_model import SEDModel
 
 # Precompute constants that are used repeatedly in this model. Since solve_ivp
@@ -128,12 +128,6 @@ class LFBOTModel(SEDModel, CiteClass):
         N_orb=30,  # number of orbits before merger
         **kwargs,
     ):
-        if (
-            (kwargs.get("distance") is None)
-            and (kwargs.get("redshift") is not None)
-            and (kwargs.get("cosmology") is not None)
-        ):
-            warnings.warn("Distance is not provided, but will be computed from redshift and cosmology. ")
 
         super().__init__(**kwargs)
 
@@ -148,7 +142,9 @@ class LFBOTModel(SEDModel, CiteClass):
             description="The mass of the progenitor Wolf-Rayet star, in solar masses",
         )
         self.add_parameter(
-            "BH_mass", value=BH_mass, description="The mass of the progenitor black hole, in solar masses"
+            "BH_mass",
+            value=BH_mass,
+            description="The mass of the progenitor black hole, in solar masses",
         )
         self.add_parameter("alpha", value=alpha, description="Disk viscosity")
         self.add_parameter("theta0", value=theta0, description="Aspect ratio")
@@ -168,16 +164,10 @@ class LFBOTModel(SEDModel, CiteClass):
             description="Radius of the WR star (pre-merger)",
         )
 
-        if not self.has_valid_param("distance"):
-            sampler = MilkyWayCoordSampler(node_label="mw")
-            self.set_parameter("distance", value=sampler.distance_pc)
-            if self.has_valid_param("ra") or self.has_valid_param("dec"):
-                warnings.warn(
-                    "Overwriting RA and Dec to match our distance distribution - \
-                            \nto avoid this, input all three values"
-                )  # pragma: no cover
-            self.set_parameter("ra", value=sampler.ra)
-            self.set_parameter("dec", value=sampler.dec)
+        if kwargs.get("redshift") is not None and kwargs.get("distance") is not None:
+            warnings.warn("Please provide only one of redshift or distance")
+        if kwargs.get("redshift") is not None and kwargs.get("cosmology") is None:
+            warnings.warn("Must provide a cosmology to go with your redshift!")
 
     def minphase(self, graph_state=None, **kwargs):
         """Get the minimum phase of the model (in days relative to t0).
@@ -314,9 +304,8 @@ class LFBOTModel(SEDModel, CiteClass):
 
         Lopt_rep = E_pol / (tdiff + R / _C_CGS)
         tauX = params["Mfast"] * _M_SUN_CGS * kapX / (4 * np.pi * R**2)
-        Lth = (1 - params["phi0"]) * (1 - np.exp(-tauX)) * self._lum_acc(t, state) + params[
-            "phi0"
-        ] * self._lum_acc(t, state)
+        lum = self._lum_acc(t, state)
+        Lth = (1 - params["phi0"]) * (1 - np.exp(-tauX)) * lum + params["phi0"] * lum
         dE_pol = -E_pol / t - Lopt_rep + Lth
         return [t * dE_eq, t * dE_pol]
 
@@ -348,7 +337,7 @@ class LFBOTModel(SEDModel, CiteClass):
             self._rhs,
             [np.log(starttime), np.log(times[-1])],
             [0.0, 0.0],
-            args=state,
+            args=(state,),
             method="DOP853",
             rtol=1e-6,
             atol=1e30,
@@ -426,3 +415,89 @@ class LFBOTModel(SEDModel, CiteClass):
 
         tot_flux_array = F_slow + F_fast
         return tot_flux_array.to_value(u.nJy)
+
+    def peak_fluxes(
+        self,
+        graph_state,
+        *,
+        passbands=None,
+        tmin_days=0.001,
+        tmax_days=None,
+        n_times=300,
+    ):
+        """Estimate the peak time and peak flux in each band.
+
+        Parameters
+        ----------
+        graph_state : GraphState
+            An object mapping graph parameters to their values.
+        passbands : PassbandGroup, optional
+            The passband group containing the passbands to consider.
+            If not provided, defaults to LSST filters (ugrizy).
+        tmin_days : float, optional
+            The start of the search window in days since t0 in the rest frame. Rest frame
+            is used to be consistent with model's inherent timescales.
+            Default: 0.001
+        tmax_days : float, optional
+            The end of the search window in days since t0 in the rest frame. If None, the
+            end point is set to 2x the slow diffusion-time estimate, sqrt(kappa M / (4 pi v c)).
+            The rest frame is used to be consistent with model's inherent timescales.
+            Default: None
+        n_times : int, optional
+            Number of log-spaced grid points.
+            Default: 300
+
+        Returns
+        -------
+        peaks : dict
+            Each band maps to a dictionary with the following keys:
+            * t_peak_rest: The phase (time since t0) in days in the rest frame.
+            * t_peak_obs: The phase (time since t0) in days in the observer frame.
+            * flux_nJy: The peak flux in nJy in the observer frame.
+            * at_edge: True if the peak landed on the grid boundary, meaning the search
+              window should be widened.
+        """
+        if graph_state.num_samples != 1:
+            raise ValueError("peak_fluxes currently only supports a single sample in graph_state.")
+        params = self.get_local_params(graph_state)
+
+        # Redshift is autoset to None if it isn't set, so we need to explicitly handle that case.
+        redshift = params.get("redshift")
+        if redshift is None or not self.apply_redshift:
+            redshift = 0.0
+
+        # Compute the bounds and time samples in phase (rest-frame relative to t0). We use rest frame
+        # for the bounds because the computed max peak time is for the unstretched light curve.
+        # We also compute the observer frame for the results.
+        if tmax_days is None:
+            t_slow = np.sqrt(
+                (params["kap_slow"] * params["Mslow"] * _M_SUN_CGS) / (4 * np.pi * params["vslow"] * _C_CGS)
+            )
+            tmax_days = 2 * t_slow / 86400.0
+        t_days_rest = np.geomspace(tmin_days, tmax_days, n_times)
+        t_days_obs = t_days_rest * (1 + redshift)
+
+        if passbands is None:
+            passbands = PassbandGroup.from_preset("LSST")
+
+        # Compute the peak flux for each filter in the observer frame (evaluate_bandfluxes
+        # handles redshift natively). Since evaluate_bandfluxes loops over unique filters,
+        # we just loop over them here without a major change in speed.
+        results = {}
+        for filter in passbands.filters:
+            band_fluxes = self.evaluate_bandfluxes(
+                passbands,  # Passband data in observer frame.
+                params["t0"] + t_days_obs,  # Time in the observer frame (MJD)
+                np.full(n_times, filter),  # All obs in one filter.
+                graph_state,
+            )
+
+            max_idx = np.argmax(band_fluxes, axis=0)
+            results[filter] = {
+                "t_peak_rest": float(t_days_rest[max_idx]),
+                "t_peak_obs": float(t_days_obs[max_idx]),
+                "flux_nJy": float(band_fluxes[max_idx]),
+                "at_edge": bool(max_idx in (0, n_times - 1)),
+            }
+
+        return results
