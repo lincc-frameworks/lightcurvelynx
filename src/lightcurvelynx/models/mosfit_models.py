@@ -104,7 +104,7 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
         mapping the MOSFiT parameter name to a ``(min_value, max_value)`` tuple in the
         parameter's own units, such as ``{"lphoto": (0.0, 4.0)}``. Parameters that are not
         listed keep MOSFiT's range. Use this to simulate from parameters that were fit with
-        different ranges than the installed MOSFiT's defaults (see the Note below).
+        different ranges than the installed MOSFiT's defaults.
     **kwargs : dict, optional
         Any additional keyword arguments, including those passed through to
         ``LynxSource``. One of these is ``parameter_path``, the path of a MOSFiT
@@ -116,14 +116,6 @@ class MOSFiTWrapperModel(SEDModel, CiteClass):
     call to ``compute_sed`` and then reused. Because MOSFiT would rebuild that model for
     every new grid, this wrapper never re-grids: it evaluates on ``phases`` and
     ``wavelengths`` and linearly interpolates the result, returning zero outside them.
-
-    Every free parameter of a MOSFiT model has an allowed range, set in the model's
-    ``parameters.json`` file, and MOSFiT clips a value outside that range to the nearest
-    bound. The ranges have changed between MOSFiT releases, so parameters from a fit made
-    with an older release can fall outside the installed release's ranges. Simulating a
-    clipped value would silently produce a different object than the one requested, so this
-    wrapper raises a ``ValueError`` instead. Widen the range with ``parameter_ranges`` to
-    simulate the value.
     """
 
     # Keyword arguments that are forwarded to LynxSource rather than to the superclass.
