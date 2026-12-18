@@ -143,7 +143,8 @@ _MAST_COLUMNS = [
     "optical_element",
     "ra",
     "dec",
-    "pa_aperture",
+    "roll_ref",
+    "v3yangle",
     "pa_v3",
     "pointing_engineering_source",
     "ma_table_number",
@@ -298,7 +299,11 @@ def _mast_to_detector_table(metadata):
         {
             "RA": meta["ra"].astype(float),  # The center of the detector (degrees)
             "DEC": meta["dec"].astype(float),  # The center of the detector (degrees)
-            "rotation": meta["pa_aperture"].astype(float),  # Position angle of the detector's y axis
+            # Position angle of the detector's y axis (east of north): the angle of the V3 axis at the
+            # detector (roll_ref) plus the angle from the V3 axis to the detector's y axis (v3yangle).
+            # MAST's "pa_aperture" is not used, because it is the same for all the detectors of an
+            # exposure (the angle of the target aperture), which is off by up to ~1.5 degrees for others.
+            "rotation": (meta["roll_ref"] + meta["v3yangle"]).astype(float),
             "PA": meta["pa_v3"].astype(float),  # Position angle of the spacecraft's V3 axis
             "BANDPASS": meta["optical_element"],
             "MA_TABLE_NUMBER": meta["ma_table_number"],
@@ -514,7 +519,7 @@ class RomanObsTable(ObsTable):
 
         The footprint is oriented using the "rotation" column: the position angle of the
         detector's y axis in degrees, as defined in `DetectorFootprint`. Tables from MAST
-        (see `from_mast_table`) fill it from MAST's "pa_aperture" column. If there is no
+        (see `from_mast_table`) fill it from MAST's "roll_ref" + "v3yangle" columns. If there is no
         "rotation" column, a warning is given and a rotation of 0 is used. The "PA" column is
         not used, because it is the angle of the spacecraft (the V3 axis in tables from MAST),
         not of each detector.
@@ -651,7 +656,7 @@ class RomanObsTable(ObsTable):
         returned by RomanObsTable.query_mast_table.
 
         Only the imaging exposures are used. Each row's position is the center of the detector,
-        its rotation is the position angle of the detector's y axis ("pa_aperture"), and its time
+        its rotation is the position angle of the detector's y axis ("roll_ref" + "v3yangle"), and its time
         is the middle of the exposure (in MJD). Rows that only have a planned pointing are kept,
         but can be found with the "pointing" column.
 

@@ -179,7 +179,7 @@ def test_from_detector_table():
 @pytest.mark.parametrize("rotation", [0.0, 30.0, 178.67])
 def test_from_detector_table_footprint(rotation):
     """Test that the footprint has the correct size and orientation. The rotation is the position
-    angle of the detector's y axis (east of north), such as "pa_aperture" in the MAST metadata.
+    angle of the detector's y axis (east of north), such as "roll_ref" + "v3yangle" in the MAST metadata.
     """
     obstable = RomanObsTable.from_detector_table(make_detector_table(rotation))
     assert list(obstable.range_search(DETECTOR_RA, DETECTOR_DEC)) == [0]
@@ -295,7 +295,9 @@ def make_mast_table():
             "optical_element": ["F146"] * 4 + ["GRISM"],
             "ra": [250.4, 250.6, 250.4, 250.6, 250.4],
             "dec": [36.3, 36.4, 36.3, 36.4, 36.3],
-            "pa_aperture": [178.5, 178.6, 178.5, 178.6, 178.5],
+            # The rotations are roll_ref + v3yangle: 178.5 for WFI01 and 178.6 for WFI02.
+            "roll_ref": [238.95, 238.85, 238.95, 238.85, 238.95],
+            "v3yangle": [-60.45, -60.25, -60.45, -60.25, -60.45],
             "pa_v3": [238.9] * 5,
             "pointing_engineering_source": ["CALCULATED"] * 5,
             "ma_table_number": [1049] * 5,
@@ -374,7 +376,7 @@ def test_from_mast_table_invalid_rows():
     assert list(obstable["pointing"]) == ["measured", "planned", "measured", "measured"]
 
     incomplete = table.copy()
-    incomplete.loc[2, "pa_aperture"] = np.nan
+    incomplete.loc[2, "v3yangle"] = np.nan
     with pytest.warns(UserWarning, match="Dropping 1 rows without a rotation"):
         obstable = RomanObsTable.from_mast_table(incomplete)
     assert len(obstable) == 3
@@ -388,8 +390,8 @@ def test_from_mast_table_invalid_rows():
 
     with pytest.raises(ValueError, match="more than one row for the same detector"):
         RomanObsTable.from_mast_table(pd.concat([table, table.iloc[[0]]], ignore_index=True))
-    with pytest.raises(KeyError, match="pa_aperture"):
-        RomanObsTable.from_mast_table(table.drop(columns="pa_aperture"))
+    with pytest.raises(KeyError, match="roll_ref"):
+        RomanObsTable.from_mast_table(table.drop(columns="roll_ref"))
     with pytest.raises(ValueError, match="No imaging exposures"), pytest.warns(UserWarning):
         RomanObsTable.from_mast_table(make_mast_table().iloc[[4]])
 
@@ -472,7 +474,8 @@ def test_query_mast_table(fake_mast):
     )
     assert len(metadata) == 5
     assert list(metadata["fileSetName"]) == list(table["fileSetName"])
-    np.testing.assert_allclose(metadata["pa_aperture"], table["pa_aperture"])
+    np.testing.assert_allclose(metadata["roll_ref"], table["roll_ref"])
+    np.testing.assert_allclose(metadata["v3yangle"], table["v3yangle"])
 
     # One count query, then three queries of (at most) two rows.
     assert [call["offset"] for call in fake.calls] == [0, 0, 2, 4]
