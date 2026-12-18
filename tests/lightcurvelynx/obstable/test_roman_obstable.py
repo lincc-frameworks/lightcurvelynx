@@ -368,8 +368,15 @@ def test_from_mast_table_invalid_rows():
 
     incomplete = table.copy()
     incomplete.loc[2, "pa_aperture"] = np.nan
-    with pytest.warns(UserWarning, match="Dropping 1 rows without a position"):
+    with pytest.warns(UserWarning, match="Dropping 1 rows without a rotation"):
         obstable = RomanObsTable.from_mast_table(incomplete)
+    assert len(obstable) == 3
+
+    # ObsTable itself drops the rows without a time.
+    no_time = table.copy()
+    no_time.loc[3, "exposure_end_time"] = None
+    with pytest.warns(UserWarning, match="NaN values in required column 'time'"):
+        obstable = RomanObsTable.from_mast_table(no_time)
     assert len(obstable) == 3
 
     with pytest.raises(ValueError, match="more than one row for the same detector"):

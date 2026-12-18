@@ -261,8 +261,7 @@ def _mast_to_detector_table(metadata):
     # with and without fractional seconds.
     start = pd.to_datetime(meta["exposure_start_time"], format="ISO8601")
     end = pd.to_datetime(meta["exposure_end_time"], format="ISO8601")
-    mjd_start = (start - _MJD_EPOCH) / pd.Timedelta(days=1)
-    mjd_end = (end - _MJD_EPOCH) / pd.Timedelta(days=1)
+    mid = start + (end - start) / 2
 
     visit_id = meta["visit_id"].astype(str)
     table = pd.DataFrame(
@@ -280,18 +279,19 @@ def _mast_to_detector_table(metadata):
             "detector": meta["detector"],
             "start_utc": start,
             "end_utc": end,
-            "mjd_start": mjd_start,
-            "mjd_mid": 0.5 * (mjd_start + mjd_end),
+            "mjd_start": (start - _MJD_EPOCH) / pd.Timedelta(days=1),
+            "mjd_mid": (mid - _MJD_EPOCH) / pd.Timedelta(days=1),
             "pointing": np.where(meta["pointing_engineering_source"] == "CALCULATED", "measured", "planned"),
         }
     )
 
-    incomplete = table[["RA", "DEC", "rotation", "mjd_mid"]].isna().any(axis=1)
-    if incomplete.any():
-        warnings.warn(f"Dropping {incomplete.sum()} rows without a position, rotation, or time.")
-        table = table[~incomplete]
+    # ObsTable drops rows without a position or time, but rotation is not a required column.
+    no_rotation = table["rotation"].isna()
+    if no_rotation.any():
+        warnings.warn(f"Dropping {no_rotation.sum()} rows without a rotation.")
+        table = table[~no_rotation]
     if len(table) == 0:
-        raise ValueError("No imaging exposures with a position, rotation, and time in the MAST table.")
+        raise ValueError("No imaging exposures with a rotation in the MAST table.")
     if table.duplicated(["visit_id", "EXPOSURE", "detector"]).any():
         raise ValueError("Some exposures have more than one row for the same detector.")
 
