@@ -90,9 +90,9 @@ def _sky_figure(results, position, *, show_all=False):
 
     fig.update_layout(
         width=240,
-        height=180,
+        height=130,
         showlegend=False,
-        margin={"l": 10, "r": 10, "t": 45, "b": 10},
+        margin={"l": 10, "r": 10, "t": 5, "b": 5},
         hoverlabel=dict(bgcolor="white", font_color="black"),
         geo={
             "projection": {"type": "mollweide"},
@@ -182,7 +182,13 @@ def _lightcurve_figure(
         survey_data.append((idx, survey_name, lightcurve[survey_indices == idx], survey_passbands))
         titles.append(f"Survey {idx}: {survey_name}")
 
-    fig = make_subplots(rows=len(survey_data), cols=1, shared_xaxes=True, subplot_titles=titles)
+    fig = make_subplots(
+        rows=len(survey_data),
+        cols=1,
+        shared_xaxes=True,
+        subplot_titles=titles,
+        vertical_spacing=0.1,
+    )
     for row, survey_tuple in enumerate(survey_data, start=1):
         # Unpack the survey tuple into its components.
         _, survey_name, survey_observations, survey_passbands = survey_tuple
@@ -289,6 +295,7 @@ def _lightcurve_figure(
         dragmode="zoom",
         hoverlabel=dict(bgcolor="white", font_color="black"),
         height=400 * len(survey_data),  # Scale height with the number of surveys.
+        margin=dict(l=60, r=30, t=40, b=50),
     )
 
     return fig
@@ -308,6 +315,8 @@ def _display_parameters(graph_state, parameters_output, hide_internal):
     """
     with parameters_output:
         parameters_output.clear_output(wait=True)
+        print("Parameters:")
+
         if graph_state is None:  # pragma: no cover
             print("No graph state available.")
             return
@@ -443,7 +452,8 @@ def create_dashboard(results, *, model=None, survey_info=None):
         with position_output:
             position_output.clear_output()
             if has_positions:
-                display(_sky_figure(results, selector.value, show_all=show_all_positions.value))
+                fig = _sky_figure(results, selector.value, show_all=show_all_positions.value)
+                fig.show(config={"displayModeBar": False})
 
     def show_lightcurve(position):
         with plot_output:
@@ -499,9 +509,9 @@ def create_dashboard(results, *, model=None, survey_info=None):
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
-    left_children = [metadata_output, show_all_positions, position_output]
+    left_children = [metadata_output, position_output, show_all_positions]
     if "params" in results.columns:
-        left_children.extend([hide_internal, parameters_output])
+        left_children.extend([parameters_output, hide_internal])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
     right_column = widgets.VBox(
         [plot_mag, plot_output],

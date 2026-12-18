@@ -72,12 +72,27 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     assert set(results["lightcurve"].iloc[0]["survey_idx"]) == {0, 1}
 
     displayed = []
+    sky_configs = []
     monkeypatch.setattr(dashboard, "display", displayed.append)
+
+    def show_sky(fig, *, config):
+        sky_configs.append(config)
+        displayed.append(fig)
+
+    monkeypatch.setattr(plotly.Figure, "show", show_sky)
     widget = dashboard.create_dashboard(results, model=model if with_model else None, survey_info=surveys)
     assert isinstance(widget, widgets.VBox)
+    left_children = widget.children[1].children[0].children
+    assert isinstance(left_children[1], widgets.Output)
+    assert left_children[2].description == "Show All Positions"
+    assert isinstance(left_children[3], widgets.Output)
+    assert left_children[4].description == "Hide Internal Nodes"
     figures = [item for item in displayed if isinstance(item, plotly.Figure)]
     assert len(figures) == 2
     sky, lightcurve = figures
+    assert sky_configs == [{"displayModeBar": False}]
+    assert sky.layout.height == 130
+    assert sky.layout.margin.t == 5
     assert sky.layout.geo.projection.type == "mollweide"
     assert len(sky.data) == 1
     assert sky.data[0].marker.color == "red"
@@ -91,8 +106,9 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     assert figures[0].data[0].customdata[0][0] == pytest.approx(results["ra"].iloc[1])
 
     displayed.clear()
-    checkbox = widget.children[1].children[0].children[1]
+    checkbox = left_children[2]
     checkbox.value = True
     sky = next(item for item in displayed if isinstance(item, plotly.Figure))
     assert len(sky.data) == 2
     assert sky.data[1].marker.color == "red"
+    assert all(config == {"displayModeBar": False} for config in sky_configs)
