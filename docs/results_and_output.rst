@@ -149,6 +149,10 @@ selection, install the optional dependencies with
 The selector uses zero-based row positions, not DataFrame index labels. The
 dashboard displays object metadata and plots one light curve at a time; rows
 without light-curve observations are identified in the output.
+When both ``ra`` and ``dec`` are present, a Mollweide sky map above the light
+curve shows all objects and highlights the selected object in red. Coordinates
+are in degrees; objects with missing coordinates are omitted from the map.
+Use **Hide Positions** to hide or show the sky map without changing the light curve.
 When saved ``params`` are available, expandable sections show each node's
 parameters, even when no model is provided.
 Use **Hide Internal Nodes** to hide nodes whose names start with an underscore

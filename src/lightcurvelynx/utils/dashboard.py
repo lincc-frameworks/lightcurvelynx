@@ -18,6 +18,69 @@ from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
 
+def _sky_figure(results, position):
+    """Create a Mollweide sky map from result coordinates in degrees."""
+    try:
+        import plotly.graph_objects as go
+    except ModuleNotFoundError as exc:
+        if exc.name != "plotly":
+            raise
+        raise ImportError(
+            "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
+        ) from exc
+
+    ra = results["ra"].to_numpy(dtype=float, na_value=np.nan)
+    dec = results["dec"].to_numpy(dtype=float, na_value=np.nan)
+    if np.any(np.isfinite(dec) & (np.abs(dec) > 90)):
+        raise ValueError("Declination must be between -90 and 90 degrees.")
+
+    valid = np.isfinite(ra) & np.isfinite(dec)
+    longitude = np.full(ra.shape, np.nan)
+    longitude[valid] = (ra[valid] + 180.0) % 360.0 - 180.0
+    hovertemplate = "RA: %{customdata[0]} deg<br>Dec: %{lat} deg<extra>%{fullData.name}</extra>"
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scattergeo(
+            lon=longitude[valid].tolist(),
+            lat=dec[valid].tolist(),
+            customdata=ra[valid, np.newaxis].tolist(),
+            mode="markers",
+            marker={"size": 5, "color": "royalblue", "opacity": 0.6},
+            name="All objects",
+            hovertemplate=hovertemplate,
+        )
+    )
+    if valid[position]:
+        fig.add_trace(
+            go.Scattergeo(
+                lon=[longitude[position]],
+                lat=[dec[position]],
+                customdata=[[ra[position]]],
+                mode="markers",
+                marker={"size": 10, "color": "red"},
+                name="Selected object",
+                hovertemplate=hovertemplate,
+            )
+        )
+    else:
+        fig.add_annotation(text="Selected object has no valid coordinates.", showarrow=False)
+    fig.update_layout(
+        title="Object locations",
+        height=320,
+        margin={"l": 10, "r": 10, "t": 45, "b": 10},
+        geo={
+            "projection": {"type": "mollweide"},
+            "showcoastlines": False,
+            "showland": False,
+            "showocean": False,
+            "showcountries": False,
+            "lonaxis": {"showgrid": True},
+            "lataxis": {"showgrid": True},
+        },
+    )
+    return fig
+
+
 def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=None):
     """Create an interactive Plotly figure for one light curve.
 
@@ -224,12 +287,14 @@ def _display_parameters(graph_state, parameters_output, hide_internal):
             display(accordion)
 
 
-def create_dashboard(results, model=None, survey_info=None):
+def create_dashboard(results, *, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
     Select an object by its zero-based row position to see its metadata and
-    light curve side by side. Saved parameters, if available, are shown in
-    expandable sections by node, with a checkbox to hide internal nodes.
+    light curve side by side. A sky map is shown above the light curve when
+    right ascension and declination are available and can be hidden with a
+    checkbox. Saved parameters, if available, are shown in expandable sections
+    by node, with a checkbox to hide internal nodes.
     Plotly supports hovering, zooming, panning, and toggling filters from the
     legend.
 
@@ -238,7 +303,8 @@ def create_dashboard(results, model=None, survey_info=None):
     results : nested_pandas.NestedFrame
         Nonempty simulation results containing a ``lightcurve`` column. Each
         light curve must have ``mjd``, ``filter``, ``flux``, and ``fluxerr``
-        columns; fluxes and errors are in nJy.
+        columns; fluxes and errors are in nJy. Optional ``ra`` and ``dec``
+        columns give positions in degrees.
     model : BasePhysicalModel, optional
         The model used for the simulation. If supplied, evaluate and plot
         noise-free curves using the selected row's saved ``params``.
@@ -267,8 +333,6 @@ def create_dashboard(results, model=None, survey_info=None):
         raise ImportError(
             "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
         ) from exc
-    from IPython.display import display
-
     # Do basic validation of the input results.
     num_results = len(results)
     if num_results == 0:
@@ -282,7 +346,8 @@ def create_dashboard(results, model=None, survey_info=None):
 
     # Output will have two columns: metadata on the left and plots on the right.
     metadata_output = widgets.Output(layout=widgets.Layout(width="100%", min_width="0"))
-    plot_output = widgets.Output(layout=widgets.Layout(width="65%", min_width="0", overflow="auto"))
+    plot_output = widgets.Output(layout=widgets.Layout(width="100%", min_width="0", overflow="auto"))
+    position_output = widgets.Output()
 
     # Add the control elements: a slider to select the object and a checkbox to hide internal nodes.
     selector = widgets.IntSlider(
@@ -298,8 +363,22 @@ def create_dashboard(results, model=None, survey_info=None):
         indent=False,
         style={"description_width": "initial"},
     )
+    has_positions = "ra" in results.columns and "dec" in results.columns
+    hide_positions = widgets.Checkbox(
+        value=False,
+        description="Hide Positions",
+        indent=False,
+        disabled=not has_positions,
+        style={"description_width": "initial"},
+    )
     parameters_output = widgets.Output()
     graph_state = None
+
+    def show_positions():
+        with position_output:
+            position_output.clear_output()
+            if has_positions and not hide_positions.value:
+                display(_sky_figure(results, selector.value))
 
     # Create the actual dashboard layout and interaction logic.
     def show_object(position):
@@ -323,7 +402,8 @@ def create_dashboard(results, model=None, survey_info=None):
         graph_state = GraphState.from_dict(params) if params is not None else None
         _display_parameters(graph_state, parameters_output, hide_internal.value)
 
-        # On the right hand column we have the light curve plot(s).
+        # On the right hand column we have the sky map and light curve plot(s).
+        show_positions()
         with plot_output:
             plot_output.clear_output(wait=True)
 
@@ -348,6 +428,7 @@ def create_dashboard(results, model=None, survey_info=None):
     hide_internal.observe(
         lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
     )
+    hide_positions.observe(lambda change: show_positions(), names="value")
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
@@ -355,4 +436,8 @@ def create_dashboard(results, model=None, survey_info=None):
     if "params" in results.columns:
         left_children.extend([hide_internal, parameters_output])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
-    return widgets.VBox([selector, widgets.HBox([left_column, plot_output])])
+    right_column = widgets.VBox(
+        [hide_positions, position_output, plot_output],
+        layout=widgets.Layout(width="65%", min_width="0"),
+    )
+    return widgets.VBox([selector, widgets.HBox([left_column, right_column])])
