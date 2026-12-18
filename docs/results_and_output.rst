@@ -146,39 +146,21 @@ selection, install the optional dependencies with
 
     create_dashboard(results)
 
-The selector uses zero-based row positions, not DataFrame index labels. The
-dashboard displays object metadata and plots one light curve at a time; rows
-without light-curve observations are identified in the output.
-When both ``ra`` and ``dec`` are present, a Mollweide sky map above the light
-curve shows all objects and highlights the selected object in red. Coordinates
-are in degrees; objects with missing coordinates are omitted from the map.
-Use **Hide Positions** to hide or show the sky map without changing the light curve.
-When saved ``params`` are available, expandable sections show each node's
-parameters, even when no model is provided.
-Use **Hide Internal Nodes** to hide nodes whose names start with an underscore
-or contain a known internal math-node name.
-When observations come from multiple surveys, they appear in vertically stacked
-panels with linked time axes and a separate filter legend for each survey.
-Colors follow the same per-survey filter mapping as ``plot_lightcurves()``.
-Pass the original survey information to label the
-panels and include surveys with no observations for the selected object:
+The dashboard displays one object at a time (indexed by row number) with the corresponding light curves and metadata. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes.
 
-.. code-block:: python
+When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
 
-    create_dashboard(results, survey_info=[survey_info1, survey_info2])
+When  both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map above the light curve shows all objects and highlights the selected object in red. Use **Hide Positions** to hide or show the sky map without changing the light curve.
 
-To overlay noise-free model curves, provide the original model and survey information.
-The dashboard reconstructs each selected object's state from its saved ``params``
-and evaluates the model over the observed MJD range:
+To overlay noise-free model curves, users can provide the original model and survey information. The dashboard reconstructs each selected object's state from its saved ``params`` and evaluates the model over the observed MJD range:
 
 .. code-block:: python
 
     create_dashboard(results, model=model, survey_info=survey_info)
 
-For multiple surveys, pass a list of SurveyInfo objects in the same order as the
-original surveys. The dashboard plots separate curves for each survey and filter.
-For a self-contained example, see the :doc:`interactive dashboard notebook
-<notebooks/interactive_dashboard>`.
+For multiple surveys, ``survey_info`` should be a list of SurveyInfo objects in the same order as the original surveys.
+
+For a self-contained example, see the :doc:`interactive dashboard notebook <notebooks/interactive_dashboard>`.
 
 
 Saving Results
