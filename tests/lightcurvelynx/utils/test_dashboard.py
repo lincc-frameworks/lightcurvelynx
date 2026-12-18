@@ -79,7 +79,8 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     assert len(figures) == 2
     sky, lightcurve = figures
     assert sky.layout.geo.projection.type == "mollweide"
-    assert sky.data[1].marker.color == "red"
+    assert len(sky.data) == 1
+    assert sky.data[0].marker.color == "red"
     assert lightcurve.layout.yaxis.domain[0] > lightcurve.layout.yaxis2.domain[1]
     assert any(trace.name.startswith("Model ") for trace in lightcurve.data) == with_model
 
@@ -87,4 +88,11 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     widget.children[0].value = 1
     figures = [item for item in displayed if isinstance(item, plotly.Figure)]
     assert len(figures) == 2
-    assert figures[0].data[1].customdata[0][0] == pytest.approx(results["ra"].iloc[1])
+    assert figures[0].data[0].customdata[0][0] == pytest.approx(results["ra"].iloc[1])
+
+    displayed.clear()
+    checkbox = widget.children[1].children[0].children[1]
+    checkbox.value = True
+    sky = next(item for item in displayed if isinstance(item, plotly.Figure))
+    assert len(sky.data) == 2
+    assert sky.data[1].marker.color == "red"

@@ -19,7 +19,7 @@ from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
 
-def _sky_figure(results, position):
+def _sky_figure(results, position, *, show_all=False):
     """Create a Mollweide sky map from result coordinates in degrees.
 
     Parameters
@@ -28,6 +28,8 @@ def _sky_figure(results, position):
         The top-level results data frame containing ``ra`` and ``dec`` columns.
     position : int
         The index of the selected object in the results data frame.
+    show_all : bool, optional
+        Whether to show the other objects as well as the selected object.
     """
     try:
         import plotly.graph_objects as go
@@ -41,7 +43,8 @@ def _sky_figure(results, position):
     # Extract and validate the coordinates.
     ra = results["ra"].to_numpy(dtype=float, na_value=np.nan)
     dec = results["dec"].to_numpy(dtype=float, na_value=np.nan)
-    if np.any(np.isfinite(dec) & (np.abs(dec) > 90)):
+    displayed_dec = dec if show_all else dec[[position]]
+    if np.any(np.isfinite(displayed_dec) & (np.abs(displayed_dec) > 90)):
         raise ValueError("Declination must be between -90 and 90 degrees.")  # pragma: no cover
     valid = np.isfinite(ra) & np.isfinite(dec)
 
@@ -49,21 +52,21 @@ def _sky_figure(results, position):
     longitude = np.full(ra.shape, np.nan)
     longitude[valid] = (ra[valid] + 180.0) % 360.0 - 180.0
 
-    hovertemplate = "RA: %{customdata[0]} deg<br>Dec: %{lat} deg<extra>%{fullData.name}</extra>"
+    # Plot the other valid objects first so the selected marker remains visible.
     fig = go.Figure()
-
-    # Plot all valid objects first.
-    fig.add_trace(
-        go.Scattergeo(
-            lon=longitude[valid].tolist(),
-            lat=dec[valid].tolist(),
-            customdata=ra[valid, np.newaxis].tolist(),
-            mode="markers",
-            marker={"size": 5, "color": "royalblue", "opacity": 0.6},
-            name="All objects",
-            hovertemplate=hovertemplate,
+    if show_all:
+        other_objects = valid.copy()
+        other_objects[position] = False
+        fig.add_trace(
+            go.Scattergeo(
+                lon=longitude[other_objects].tolist(),
+                lat=dec[other_objects].tolist(),
+                customdata=ra[other_objects, np.newaxis].tolist(),
+                mode="markers",
+                marker={"size": 5, "color": "royalblue", "opacity": 0.6},
+                name="Other objects",
+            )
         )
-    )
 
     # Highlight the selected object if it has valid coordinates.
     if valid[position]:
@@ -75,7 +78,6 @@ def _sky_figure(results, position):
                 mode="markers",
                 marker={"size": 10, "color": "red"},
                 name="Selected object",
-                hovertemplate=hovertemplate,
             )
         )
     else:
@@ -85,8 +87,9 @@ def _sky_figure(results, position):
         )  # pragma: no cover
 
     fig.update_layout(
-        title="Object locations",
-        height=320,
+        width=240,
+        height=180,
+        showlegend=False,
         margin={"l": 10, "r": 10, "t": 45, "b": 10},
         geo={
             "projection": {"type": "mollweide"},
@@ -341,9 +344,10 @@ def create_dashboard(results, *, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
     Select an object by its zero-based row position to see its metadata and
-    light curve(s) side by side. A sky map can be shown above the light curve(s)
-    when right ascension and declination are available. Saved parameters, if
-    available, are shown in expandable sections by node.
+    light curve(s) side by side. A sky map between the metadata and parameters
+    shows the selected position when right ascension and declination are
+    available. Saved parameters, if available, are shown in expandable sections
+    by node.
 
     Plotly supports hovering, zooming, panning, and toggling filters from the
     legend. A checkbox switches the light curves between flux and AB magnitude.
@@ -415,9 +419,9 @@ def create_dashboard(results, *, model=None, survey_info=None):
         style={"description_width": "initial"},
     )
     has_positions = "ra" in results.columns and "dec" in results.columns
-    show_positions = widgets.Checkbox(
+    show_all_positions = widgets.Checkbox(
         value=False,
-        description="Show Positions",
+        description="Show All Positions",
         indent=False,
         disabled=not has_positions,
         style={"description_width": "initial"},
@@ -434,8 +438,8 @@ def create_dashboard(results, *, model=None, survey_info=None):
     def show_positions_func():
         with position_output:
             position_output.clear_output()
-            if has_positions and show_positions.value:
-                display(_sky_figure(results, selector.value))
+            if has_positions:
+                display(_sky_figure(results, selector.value, show_all=show_all_positions.value))
 
     def show_lightcurve(position):
         with plot_output:
@@ -477,7 +481,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
         graph_state = GraphState.from_dict(params) if params is not None else None
         _display_parameters(graph_state, parameters_output, hide_internal.value)
 
-        # On the right hand column we have the sky map and light curve plot(s).
+        # Refresh the sky map and light curve plot(s).
         show_positions_func()
         show_lightcurve(position)
 
@@ -486,17 +490,17 @@ def create_dashboard(results, *, model=None, survey_info=None):
     hide_internal.observe(
         lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
     )
-    show_positions.observe(lambda change: show_positions_func(), names="value")
+    show_all_positions.observe(lambda change: show_positions_func(), names="value")
     plot_mag.observe(lambda change: show_lightcurve(selector.value), names="value")
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
-    left_children = [metadata_output]
+    left_children = [metadata_output, show_all_positions, position_output]
     if "params" in results.columns:
         left_children.extend([hide_internal, parameters_output])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
     right_column = widgets.VBox(
-        [show_positions, plot_mag, position_output, plot_output],
+        [plot_mag, plot_output],
         layout=widgets.Layout(width="65%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])
