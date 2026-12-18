@@ -301,8 +301,6 @@ def _mast_to_detector_table(metadata):
             "DEC": meta["dec"].astype(float),  # The center of the detector (degrees)
             # Position angle of the detector's y axis (east of north): the angle of the V3 axis at the
             # detector (roll_ref) plus the angle from the V3 axis to the detector's y axis (v3yangle).
-            # MAST's "pa_aperture" is not used, because it is the same for all the detectors of an
-            # exposure (the angle of the target aperture), which is off by up to ~1.5 degrees for others.
             "rotation": (meta["roll_ref"] + meta["v3yangle"]).astype(float),
             "PA": meta["pa_v3"].astype(float),  # Position angle of the spacecraft's V3 axis
             "BANDPASS": meta["optical_element"],
@@ -491,6 +489,9 @@ class RomanObsTable(ObsTable):
         time_names = [time_names] if isinstance(time_names, str) else list(time_names)
         estimate_time = not any(name in table.columns for name in ["time"] + time_names)
         if estimate_time:
+            warnings.warn(
+                "The table has no time column, so the times are estimated from the HLTDS survey design."
+            )
             table = table.assign(time=0.0)
 
         super().__init__(

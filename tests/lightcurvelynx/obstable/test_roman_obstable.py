@@ -602,7 +602,8 @@ def make_hltds_apt_table():
 
 def test_roman_obstable_hltds_times():
     """Test that we assign the HLTDS times if the table does not have times."""
-    obstable = RomanObsTable(make_hltds_apt_table())
+    with pytest.warns(UserWarning, match="estimated from the HLTDS survey design"):
+        obstable = RomanObsTable(make_hltds_apt_table())
 
     # Each component starts after the previous one: its number of passes times its cadence,
     # plus a delay of 100 days. The south field is 0.5 days after the north field.
