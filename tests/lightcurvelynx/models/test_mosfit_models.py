@@ -359,3 +359,109 @@ def test_mosfit_wrapper_applies_redshift() -> None:
     # The flux is dimmed by the luminosity distance relative to MOSFiT's 10 pc output.
     grid_sed = _ToyLynxSource().compute_sed(parameters={"height": 1000.0, "width": 10.0})
     assert np.all(fluxes < grid_sed.max())
+
+
+class _RangedLynxSource(_ToyLynxSource):
+    """A toy source that, like LynxSource, reports the allowed range of its parameters."""
+
+    def parameter_manifest(self, include_fixed=True):
+        """Return the ranges of the toy parameters in the format of LynxSource."""
+        return [
+            {"task": "height", "min_value": 1.0, "max_value": 2000.0, "free": True},
+            {"task": "width", "min_value": None, "max_value": None, "free": True},
+        ]
+
+
+def test_mosfit_wrapper_out_of_range_parameter() -> None:
+    """Test that a parameter value MOSFiT would clip raises an error instead."""
+    t0 = 64350.0
+    times = np.array([20.0]) + t0
+
+    def _evaluate(height, width=10.0):
+        model = MOSFiTWrapperModel(
+            "slsn",
+            parameters={"height": height, "width": width},
+            phases=TEST_PHASES,
+            wavelengths=TEST_WAVES,
+            distance=10.0,
+            t0=t0,
+            source=_RangedLynxSource(),
+            node_label="source",
+        )
+        return model.evaluate_sed(times, TEST_WAVES, graph_state=model.sample_parameters())
+
+    # Values inside the range and at its bounds are evaluated. A parameter without a
+    # range (width) is never checked.
+    for height in [1.0, 1000.0, 2000.0]:
+        assert np.all(_evaluate(height, width=1.0e6) > 0.0)
+
+    # Values outside the range fail, and the error says how to allow them.
+    with pytest.raises(ValueError, match=r"parameter_ranges=\{'height': \(1.0, 3000.0\)\}"):
+        _evaluate(3000.0)
+    with pytest.raises(ValueError, match=r"parameter_ranges=\{'height': \(0.5, 2000.0\)\}"):
+        _evaluate(0.5)
+
+
+def test_mosfit_wrapper_invalid_parameter_ranges() -> None:
+    """Test that we reject parameter ranges that cannot be applied."""
+    for bad_range in [(2.0, 1.0), (1.0, 1.0), (1.0,), 1.0]:
+        with pytest.raises(ValueError, match="min_value < max_value"):
+            MOSFiTWrapperModel("slsn", distance=10.0, parameter_ranges={"kappa": bad_range})
+
+    # The ranges are applied when the source is built, so they cannot be given with one.
+    with pytest.raises(ValueError, match="already-constructed source"):
+        _make_model(parameter_ranges={"height": (0.0, 1.0)})
+
+
+def test_mosfit_wrapper_parameter_ranges_real_source(tmp_path, monkeypatch) -> None:
+    """Test that parameter_ranges widens the range of a real MOSFiT model."""
+    pytest.importorskip(
+        "mosfit.lynx",
+        reason="Requires MOSFiT >= 2.1, the first release providing the mosfit.lynx module.",
+    )
+    if not check_connect_to_svo():
+        pytest.skip("Skipping test if we cannot connect to the SVO service.")
+    monkeypatch.chdir(tmp_path)
+
+    t0 = 64350.0
+    phases = np.linspace(0.0, 100.0, 21)
+    waves = np.linspace(2000.0, 12000.0, 11)
+    times = np.linspace(10.0, 100.0, 10) + t0
+
+    def _make(kappa, **kwargs):
+        return MOSFiTWrapperModel(
+            "slsn",
+            parameters={"kappa": kappa},
+            phases=phases,
+            wavelengths=waves,
+            distance=10.0,
+            t0=t0,
+            node_label="source",
+            **kwargs,
+        )
+
+    def _evaluate(model):
+        return model.evaluate_sed(times, waves, graph_state=model.sample_parameters())
+
+    # MOSFiT's slsn model allows kappa in [0.05, 0.2], so 0.3 would be clipped to 0.2.
+    at_bound = _evaluate(_make(0.2))
+    with pytest.raises(ValueError, match="parameter_ranges"):
+        _evaluate(_make(0.3))
+
+    # With a wider range the value is used, and gives a different SED than the old bound.
+    wide_model = _make(0.3, parameter_ranges={"kappa": (0.05, 0.5)})
+    wide = _evaluate(wide_model)
+    assert np.all(np.isfinite(wide))
+    assert not np.allclose(wide, at_bound)
+
+    # A widened range leaves in-range values unchanged, and other parameters keep their range.
+    assert np.allclose(_evaluate(_make(0.2, parameter_ranges={"kappa": (0.05, 0.5)})), at_bound)
+    manifest = {entry["task"]: entry for entry in wide_model.source.parameter_manifest()}
+    assert manifest["kappa"]["max_value"] == 0.5
+    assert manifest["Pspin"]["max_value"] == 10.0
+
+    # A parameter without a range in the model cannot be given one.
+    with pytest.raises(ValueError, match="no range in MOSFiT model"):
+        _evaluate(_make(0.1, parameter_ranges={"not_a_parameter": (0.0, 1.0)}))
+
+    assert list(tmp_path.iterdir()) == []
