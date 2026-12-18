@@ -7,11 +7,14 @@ which can be installed with:
 
 import warnings
 
+import ipywidgets as widgets
 import numpy as np
 import pandas as pd
+from IPython.display import display
 from matplotlib.colors import to_hex
 
 from lightcurvelynx.graph_state import GraphState
+from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
 
@@ -175,13 +178,60 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
     return fig
 
 
+def _display_parameters(graph_state, parameters_output, hide_internal):
+    """Display parameters grouped by node in the given output widget.
+
+    Parameters
+    ----------
+    graph_state : object
+        The current state of the graph containing node parameters.
+    parameters_output : ipywidgets.Output
+        The output widget where the parameters will be displayed.
+    hide_internal : bool
+        Whether to hide internal nodes from the display.
+    """
+    with parameters_output:
+        parameters_output.clear_output(wait=True)
+        if graph_state is None:
+            print("No graph state available.")
+            return
+
+        # Assemble the accordion sections for each node's parameters.
+        children = []
+        node_names = []
+        for node_name, node_params in graph_state.states.items():
+            if hide_internal and (
+                node_name.startswith("_") or any(name in node_name for name in _INTERNAL_MATH_NODES)
+            ):
+                continue
+
+            node_output = widgets.Output()
+            with node_output:
+                display(
+                    pd.DataFrame(
+                        list(node_params.items()),
+                        columns=["Parameter", "Value"],
+                        dtype=object,
+                    )
+                )
+            children.append(node_output)
+            node_names.append(node_name)
+
+        if children:
+            accordion = widgets.Accordion(children=children, selected_index=None)
+            for index, node_name in enumerate(node_names):
+                accordion.set_title(index, node_name)
+            display(accordion)
+
+
 def create_dashboard(results, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
     Select an object by its zero-based row position to see its metadata and
-    light curve. Saved parameters, if available, are shown in expandable
-    sections by node. Plotly supports hovering, zooming, panning, and toggling
-    filters from the legend.
+    light curve side by side. Saved parameters, if available, are shown in
+    expandable sections by node, with a checkbox to hide internal nodes.
+    Plotly supports hovering, zooming, panning, and toggling filters from the
+    legend.
 
     Parameters
     ----------
@@ -230,7 +280,11 @@ def create_dashboard(results, model=None, survey_info=None):
     if model is not None and survey_info is None:
         raise ValueError("Survey info is required when a model is provided.")
 
-    # Add a slider to select which object to display.
+    # Output will have two columns: metadata on the left and plots on the right.
+    metadata_output = widgets.Output(layout=widgets.Layout(width="100%", min_width="0"))
+    plot_output = widgets.Output(layout=widgets.Layout(width="65%", min_width="0", overflow="auto"))
+
+    # Add the control elements: a slider to select the object and a checkbox to hide internal nodes.
     selector = widgets.IntSlider(
         value=0,
         min=0,
@@ -238,16 +292,25 @@ def create_dashboard(results, model=None, survey_info=None):
         description="Result:",
         continuous_update=False,
     )
-    output = widgets.Output()
+    hide_internal = widgets.Checkbox(
+        value=False,
+        description="Hide Internal Nodes",
+        indent=False,
+        style={"description_width": "initial"},
+    )
+    parameters_output = widgets.Output()
+    graph_state = None
 
     # Create the actual dashboard layout and interaction logic.
     def show_object(position):
-        with output:
-            output.clear_output(wait=True)
+        nonlocal graph_state
+
+        # On the left column, we include the object metadata and parameter values.
+        with metadata_output:
+            metadata_output.clear_output(wait=True)
 
             # Display basic metadata for the current object.
-            print(f"Metadata for object {position} (of {num_results})")
-            print("-" * 40)
+            print(f"Object {position} (of {num_results})")
             metadata = {
                 column: results[column].iloc[position]
                 for column in results.columns
@@ -255,27 +318,14 @@ def create_dashboard(results, model=None, survey_info=None):
             }
             display(pd.DataFrame(list(metadata.items()), columns=["Parameter", "Value"], dtype=object))
 
-            # Display saved parameters grouped by node, whether or not a model is provided.
-            params = results["params"].iloc[position] if "params" in results.columns else None
-            graph_state = GraphState.from_dict(params) if params is not None else None
-            if graph_state is not None and graph_state.states:
-                children = []
-                for node_params in graph_state.states.values():
-                    node_output = widgets.Output()
-                    with node_output:
-                        display(
-                            pd.DataFrame(
-                                list(node_params.items()),
-                                columns=["Parameter", "Value"],
-                                dtype=object,
-                            )
-                        )
-                    children.append(node_output)
+        # Display saved parameters grouped by node, whether or not a model is provided.
+        params = results["params"].iloc[position] if "params" in results.columns else None
+        graph_state = GraphState.from_dict(params) if params is not None else None
+        _display_parameters(graph_state, parameters_output, hide_internal.value)
 
-                accordion = widgets.Accordion(children=children, selected_index=None)
-                for index, node_name in enumerate(graph_state.states):
-                    accordion.set_title(index, node_name)
-                display(accordion)
+        # On the right hand column we have the light curve plot(s).
+        with plot_output:
+            plot_output.clear_output(wait=True)
 
             # Try to retrieve the lightcurve for the current object. If it is missing or empty,
             # create an empty DataFrame for the plotting.
@@ -293,6 +343,16 @@ def create_dashboard(results, model=None, survey_info=None):
                 )
             )
 
+    # Handle changes to the UI elements (selector, checkbox, etc.)
     selector.observe(lambda change: show_object(change["new"]), names="value")
+    hide_internal.observe(
+        lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
+    )
     show_object(selector.value)
-    return widgets.VBox([selector, output])
+
+    # Build the overall layout of the dashboard.
+    left_children = [metadata_output]
+    if "params" in results.columns:
+        left_children.extend([hide_internal, parameters_output])
+    left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
+    return widgets.VBox([selector, widgets.HBox([left_column, plot_output])])
