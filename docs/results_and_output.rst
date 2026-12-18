@@ -133,6 +133,36 @@ For example, a plot of one of the light curves from the SIMSED.TDE-MOSFIT data s
 
 The function also provides the ability to plot the underlying (noise-free) light curve.
 
+Interactive Notebook Dashboard
+-------------------------------------------------------------------------------
+
+LightCurveLynx provides an **experimental** interactive notebook dashboard for exploring simulation results. It uses Plotly to hover, zoom, and filter selection. To use it, install the optional dependencies with
+``pip install 'lightcurvelynx[dashboard]'`` and display the dashboard:
+
+.. code-block:: python
+
+    from lightcurvelynx.utils.dashboard import create_dashboard
+
+    create_dashboard(results)
+
+The dashboard displays one object at a time (indexed by row number) with the corresponding light curves and metadata. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes. Use **Use Magnitudes** to switch from fluxes to AB magnitudes. Nonpositive fluxes are omitted in magnitude mode.
+
+When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
+
+When both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map shows the selected object's position between the metadata and parameters. Check **Show All Positions** to include the other objects.
+
+To overlay noise-free model curves, users can provide the original model and survey information. The dashboard reconstructs each selected object's state from its saved ``params`` and evaluates the model over the observed MJD range:
+
+.. code-block:: python
+
+    create_dashboard(results, model=model, survey_info=survey_info)
+
+For multiple surveys, ``survey_info`` should be a list of SurveyInfo objects in the same order as the original surveys.
+
+For a self-contained example, see the :doc:`interactive dashboard notebook <notebooks/interactive_dashboard>`.
+
+**Warning:** This feature is experimental and may change or be removed in future releases.
+
 
 Saving Results
 -------------------------------------------------------------------------------
