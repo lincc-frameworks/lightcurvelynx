@@ -136,8 +136,7 @@ The function also provides the ability to plot the underlying (noise-free) light
 Interactive Notebook Dashboard
 -------------------------------------------------------------------------------
 
-To explore objects in a live notebook with Plotly hover, zoom, and filter
-selection, install the optional dependencies with
+LightCurveLynx provides an **experimental** interactive notebook dashboard for exploring simulation results. It uses Plotly to hover, zoom, and filter selection. To use it, install the optional dependencies with
 ``pip install 'lightcurvelynx[dashboard]'`` and display the dashboard:
 
 .. code-block:: python
@@ -161,6 +160,8 @@ To overlay noise-free model curves, users can provide the original model and sur
 For multiple surveys, ``survey_info`` should be a list of SurveyInfo objects in the same order as the original surveys.
 
 For a self-contained example, see the :doc:`interactive dashboard notebook <notebooks/interactive_dashboard>`.
+
+**Warning:** This feature is experimental and may change or be removed in future releases.
 
 
 Saving Results
