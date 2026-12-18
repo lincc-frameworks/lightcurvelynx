@@ -13,6 +13,7 @@ import pandas as pd
 from IPython.display import display
 from matplotlib.colors import to_hex
 
+from lightcurvelynx.astro_utils.mag_flux import flux2mag
 from lightcurvelynx.graph_state import GraphState
 from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
@@ -100,7 +101,14 @@ def _sky_figure(results, position):
     return fig
 
 
-def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=None):
+def _lightcurve_figure(
+    lightcurve,
+    *,
+    model=None,
+    graph_state=None,
+    survey_info=None,
+    plot_magnitudes=False,
+):
     """Create an interactive Plotly figure for one light curve with subplots for
     each survey.
 
@@ -117,6 +125,9 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
     survey_info : list of SurveyInfo, optional
         Surveys in simulation order, used to label the panels and determine the passbands
         for each survey.
+    plot_magnitudes : bool, optional
+        Whether to plot AB magnitudes instead of fluxes. Nonpositive fluxes are
+        omitted. Default is False.
 
     Returns
     -------
@@ -199,47 +210,63 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
             # If we have the model (and graph state and survey passbands), evaluate the model
             # fluxes and plot the overlay for the noise free model.
             if model is not None and graph_state is not None and survey_passbands is not None:
-                flux = model.evaluate_bandfluxes(
-                    survey_passbands,
-                    model_times,
-                    np.full(len(model_times), filter_name),
-                    graph_state,
+                flux = np.asarray(
+                    model.evaluate_bandfluxes(
+                        survey_passbands,
+                        model_times,
+                        np.full(len(model_times), filter_name),
+                        graph_state,
+                    )
                 )
+                if plot_magnitudes:
+                    valid = np.isfinite(flux) & (flux > 0)
+                    model_values = np.full(flux.shape, np.nan)
+                    model_values[valid] = flux2mag(flux[valid])
+                    model_hover = "Model magnitude: %{y} mag"
+                else:
+                    model_values = flux
+                    model_hover = "Model flux: %{y} nJy"
+
                 fig.add_trace(
                     go.Scatter(
                         x=model_times.tolist(),
-                        y=np.asarray(flux).tolist(),
+                        y=model_values.tolist(),
                         mode="lines" if len(model_times) > 1 else "markers",
                         name=f"Model {name}",
                         legend=legend,
                         legendgroup=name,
-                        legendrank=1,
+                        legendrank=1,  # Group together the model trace legend entries.
                         line={"color": color, "dash": "dash"},
                         opacity=0.6,
-                        hovertemplate="%{fullData.name}<br>MJD: %{x}<br>Model flux: %{y} nJy<extra></extra>",
+                        hovertemplate=f"%{{fullData.name}}<br>MJD: %{{x}}<br>{model_hover}<extra></extra>",
                     ),
                     row=row,
                     col=1,
                 )
 
-            # Plot the sampled observations for this filter. We do this even if we don't have
-            # survey information or model.
+            # Plot the sampled observations for this filter.
+            if plot_magnitudes:
+                observations = observations[np.isfinite(observations["flux"]) & (observations["flux"] > 0)]
+                y_values, y_errors = flux2mag(observations["flux"], observations["fluxerr"])
+                observation_hover = "Magnitude: %{y} mag<br>Magnitude error: %{customdata[0]} mag"
+            else:
+                y_values = observations["flux"]
+                y_errors = observations["fluxerr"]
+                observation_hover = "Flux: %{y} nJy<br>Flux error: %{customdata[0]} nJy"
+
             fig.add_trace(
                 go.Scatter(
                     x=observations["mjd"].tolist(),
-                    y=observations["flux"].tolist(),
-                    customdata=observations[["fluxerr"]].to_numpy().tolist(),
-                    error_y={"type": "data", "array": observations["fluxerr"].tolist(), "visible": True},
+                    y=y_values.tolist(),
+                    customdata=np.array([y_errors]).T.tolist(),
+                    error_y={"type": "data", "array": y_errors.tolist(), "visible": True},
                     mode="markers",
                     name=f"Obs {name}",
                     legend=legend,
                     legendgroup=name,
-                    legendrank=0,
+                    legendrank=0,  # Group together the observation trace legend entries.
                     marker={"color": color},
-                    hovertemplate=(
-                        "%{fullData.name}<br>MJD: %{x}<br>"
-                        "Flux: %{y} nJy<br>Flux error: %{customdata[0]} nJy<extra></extra>"
-                    ),
+                    hovertemplate=f"%{{fullData.name}}<br>MJD: %{{x}}<br>{observation_hover}<extra></extra>",
                 ),
                 row=row,
                 col=1,
@@ -247,7 +274,10 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
 
     # Add an overall title for the x-axis and y-axis.
     fig.update_xaxes(title_text="Time (MJD)", row=len(survey_data), col=1)
-    fig.update_yaxes(title_text="Flux (nJy)")
+    if plot_magnitudes:
+        fig.update_yaxes(title_text="Magnitude (AB)", autorange="reversed")
+    else:
+        fig.update_yaxes(title_text="Flux (nJy)")
     fig.update_layout(
         showlegend=True,
         dragmode="zoom",
@@ -262,7 +292,7 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
 
 
 def _display_parameters(graph_state, parameters_output, hide_internal):
-    """Display parameters grouped by node in the given output widget.
+    """Display parameter value tables grouped by node in the given output widget.
 
     Parameters
     ----------
@@ -311,12 +341,12 @@ def create_dashboard(results, *, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
     Select an object by its zero-based row position to see its metadata and
-    light curve side by side. A sky map is shown above the light curve when
-    right ascension and declination are available and can be hidden with a
-    checkbox. Saved parameters, if available, are shown in expandable sections
-    by node, with a checkbox to hide internal nodes.
+    light curve(s) side by side. A sky map can be shown above the light curve(s)
+    when right ascension and declination are available. Saved parameters, if
+    available, are shown in expandable sections by node.
+
     Plotly supports hovering, zooming, panning, and toggling filters from the
-    legend.
+    legend. A checkbox switches the light curves between flux and AB magnitude.
 
     Parameters
     ----------
@@ -392,6 +422,12 @@ def create_dashboard(results, *, model=None, survey_info=None):
         disabled=not has_positions,
         style={"description_width": "initial"},
     )
+    plot_mag = widgets.Checkbox(
+        value=False,
+        description="Use Magnitudes",
+        indent=False,
+        style={"description_width": "initial"},
+    )
     parameters_output = widgets.Output()
     graph_state = None
 
@@ -400,6 +436,24 @@ def create_dashboard(results, *, model=None, survey_info=None):
             position_output.clear_output()
             if has_positions and show_positions.value:
                 display(_sky_figure(results, selector.value))
+
+    def show_lightcurve(position):
+        with plot_output:
+            plot_output.clear_output(wait=True)
+
+            lightcurve = results["lightcurve"].iloc[position]
+            if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
+                lightcurve = pd.DataFrame(columns=["mjd", "flux", "fluxerr", "filter"])
+
+            display(
+                _lightcurve_figure(
+                    lightcurve,
+                    model=model,
+                    graph_state=graph_state,
+                    survey_info=survey_info,
+                    plot_magnitudes=plot_mag.value,
+                )
+            )
 
     # Create the actual dashboard layout and interaction logic.
     def show_object(position):
@@ -425,24 +479,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
 
         # On the right hand column we have the sky map and light curve plot(s).
         show_positions_func()
-        with plot_output:
-            plot_output.clear_output(wait=True)
-
-            # Try to retrieve the lightcurve for the current object. If it is missing or empty,
-            # create an empty DataFrame for the plotting.
-            lightcurve = results["lightcurve"].iloc[position]
-            if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
-                lightcurve = pd.DataFrame(columns=["mjd", "flux", "fluxerr", "filter"])
-
-            # Display the light curve subplot(s).
-            display(
-                _lightcurve_figure(
-                    lightcurve,
-                    model=model,
-                    graph_state=graph_state,
-                    survey_info=survey_info,
-                )
-            )
+        show_lightcurve(position)
 
     # Handle changes to the UI elements (selector, checkbox, etc.)
     selector.observe(lambda change: show_object(change["new"]), names="value")
@@ -450,6 +487,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
         lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
     )
     show_positions.observe(lambda change: show_positions_func(), names="value")
+    plot_mag.observe(lambda change: show_lightcurve(selector.value), names="value")
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
@@ -458,7 +496,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
         left_children.extend([hide_internal, parameters_output])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
     right_column = widgets.VBox(
-        [show_positions, position_output, plot_output],
+        [show_positions, plot_mag, position_output, plot_output],
         layout=widgets.Layout(width="65%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])

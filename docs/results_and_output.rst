@@ -146,7 +146,7 @@ selection, install the optional dependencies with
 
     create_dashboard(results)
 
-The dashboard displays one object at a time (indexed by row number) with the corresponding light curves and metadata. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes.
+The dashboard displays one object at a time (indexed by row number) with the corresponding light curves and metadata. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes. Use **Use Magnitudes** to switch from fluxes to AB magnitudes. Nonpositive fluxes are omitted in magnitude mode.
 
 When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
 
