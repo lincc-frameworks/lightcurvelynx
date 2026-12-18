@@ -91,6 +91,7 @@ def _sky_figure(results, position, *, show_all=False):
         height=180,
         showlegend=False,
         margin={"l": 10, "r": 10, "t": 45, "b": 10},
+        hoverlabel=dict(bgcolor="white", font_color="black"),
         geo={
             "projection": {"type": "mollweide"},
             "showcoastlines": False,
@@ -285,11 +286,9 @@ def _lightcurve_figure(
         showlegend=True,
         dragmode="zoom",
         hoverlabel=dict(bgcolor="white", font_color="black"),
+        width=800,
+        height=500 * len(survey_data),
     )
-
-    # If the figure contains multiple surveys, adjust the height accordingly.
-    if len(survey_data) > 1:
-        fig.update_layout(height=300 * len(survey_data))
 
     return fig
 
