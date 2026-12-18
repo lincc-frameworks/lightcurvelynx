@@ -517,3 +517,85 @@ def test_from_mast_query(fake_mast):
 
     with pytest.raises(TypeError):
         RomanObsTable.from_mast_query(1055)
+
+
+def test_roman_obstable_rebuild(tmp_path):
+    """Test that a RomanObsTable can be saved and reloaded, and resampled to new times."""
+    with pytest.warns(UserWarning, match="not imaging exposures"):
+        obstable = RomanObsTable.from_mast_table(make_mast_table())
+    cols = ["ra", "dec", "filter", "time", "exptime", "zp", "N_Eff_Pix", "zodi_countrate_min"]
+
+    filename = tmp_path / "roman.parquet"
+    obstable.write_parquet(filename)
+    loaded = RomanObsTable.from_parquet(filename)
+    assert isinstance(loaded, RomanObsTable)
+    pd.testing.assert_frame_equal(loaded._table[cols], obstable._table[cols], check_categorical=False)
+
+    # The noise values are recomputed for the new filter when resampling.
+    resampled = obstable.make_resampled_table(np.array([61400.0, 61401.0]), filter="F062", seed=1)
+    assert isinstance(resampled, RomanObsTable)
+    np.testing.assert_allclose(resampled["time"], [61400.0, 61401.0])
+    assert list(resampled["filter"]) == ["F062", "F062"]
+    assert np.all(resampled["zp"] != obstable["zp"].iloc[0])
+    assert np.all(resampled["N_Eff_Pix"] < obstable["N_Eff_Pix"].iloc[0])
+
+
+def test_roman_obstable_columns():
+    """Test that the input table is unchanged and that we can use other column names."""
+    table = make_random_apt_table()
+    table["mjd_start"] = 61400.0
+    original = table.copy()
+    obstable = RomanObsTable(table)
+    pd.testing.assert_frame_equal(table, original)
+    assert obstable["SURVEY_COMPONENT"].iloc[0] == "PC"
+
+    renamed = table.rename(columns={"BANDPASS": "band"}).drop(columns="PASS")
+    colmap = {**RomanObsTable._default_colnames, "filter": "band"}
+    other = RomanObsTable(renamed, colmap=colmap)
+    np.testing.assert_allclose(other["zp"], obstable["zp"])
+    np.testing.assert_allclose(other["N_Eff_Pix"], obstable["N_Eff_Pix"])
+    assert other["SURVEY_COMPONENT"].iloc[0] == "NA"
+
+    with pytest.raises(ValueError, match="filter 'F999'"):
+        RomanObsTable(table.assign(BANDPASS="F999"))
+
+
+def make_hltds_apt_table():
+    """Make an APT table without times that covers each HLTDS survey component in the
+    north and south fields: PC passes 1 and 2, EC1 pass 17, CC pass 23, and EC2 passes 31 and 32.
+    """
+    passes = [1, 2, 17, 23, 31, 32]
+    table = pd.concat([make_random_apt_table()] * (2 * len(passes)), ignore_index=True)
+    table["PASS"] = passes + passes
+    table["DEC"] = [10.0] * len(passes) + [-10.0] * len(passes)
+    return table
+
+
+def test_roman_obstable_hltds_times():
+    """Test that we assign the HLTDS times if the table does not have times."""
+    obstable = RomanObsTable(make_hltds_apt_table())
+
+    # Each component starts after the previous one: its number of passes times its cadence,
+    # plus a delay of 100 days. The south field is 0.5 days after the north field.
+    pc, ec1, cc, ec2 = 61406.0, 61406.0 + 2 * 20 + 100, 61546.0 + 120 + 100, 61766.0 + 5 + 100
+    expected = [pc, pc + 20.0, ec1, cc, ec2, ec2 + 120.0]
+    np.testing.assert_allclose(obstable["time"], expected + [t + 0.5 for t in expected])
+    assert list(obstable["SURVEY_COMPONENT"][:6]) == ["PC", "PC", "EC1", "CC", "EC2", "EC2"]
+
+    # A second table does not reuse the start times of the first table.
+    later = RomanObsTable(make_hltds_apt_table(), survey_start_time=62000.0)
+    np.testing.assert_allclose(later["time"], obstable["time"] + 594.0)
+    assert RomanObsTable._additional_survey_values["component_start_time"] == {}
+
+    # We can change the survey values and update the times.
+    obstable.infer_component_start_time(field_time_offset=[0.0, 1.0])
+    obstable.update_time()
+    np.testing.assert_allclose(obstable["time"], expected + [t + 1.0 for t in expected])
+
+    # We can give the start times of each component.
+    start_times = {"PC": 0.0, "EC1": 100.0, "CC": 200.0, "EC2": 300.0}
+    given = RomanObsTable(
+        make_hltds_apt_table(),
+        component_start_time={"North": start_times, "South": start_times},
+    )
+    np.testing.assert_allclose(given["time"][:6], [0.0, 20.0, 100.0, 200.0, 300.0, 420.0])

@@ -1,3 +1,4 @@
+import copy
 import datetime
 import logging
 import re
@@ -305,20 +306,6 @@ def _mast_to_detector_table(metadata):
     return table.sort_values(["mjd_mid", "visit_id", "EXPOSURE", "detector"], ignore_index=True)
 
 
-def _assign_survey_component(row, pass_map):
-    """
-    Assign survey component name based on pass_map.
-    """
-    if pass_map is None:
-        return "NA"
-    else:
-        pass_number = row["PASS"]
-        survey_component = "CC"
-        for key in pass_map:
-            survey_component = key if pass_number in pass_map[key] else survey_component
-        return survey_component
-
-
 class RomanPoissonFluxNoiseModel(PoissonFluxNoiseModel):
     """A subclass of PoissonFluxNoiseModel for Roman survey data."""
 
@@ -448,7 +435,8 @@ class RomanObsTable(ObsTable):
     ):
         colmap = self._default_colnames if colmap is None else colmap
 
-        self.apt_table = table
+        # Load the Roman characterization tables. These are used by _derive_noise_columns,
+        # which is called by the ObsTable constructor after the columns are renamed.
         self.ma_table = _get_ma_table(ma_table_path)
         roman_char = _get_roman_char(force_download=force_download)
         self.zp_table = roman_char["zp_table"]
@@ -456,23 +444,34 @@ class RomanObsTable(ObsTable):
         self.thermal_table = roman_char["thermal_table"]
         self.zodiacal_table = roman_char["zodiacal_min_table"]
         self.pass_map = hltds_pass_map
-        self._append_apt_table()
+
+        # If the table does not have times (such as APT tables), we assign them below from the
+        # HLTDS survey design. We add a placeholder column, because the ObsTable requires a time.
+        table = pd.DataFrame(table) if isinstance(table, dict) else table
+        if "time" in table.columns and colmap is not None and "time" in colmap:
+            # The table already has standard times (such as a saved RomanObsTable, which also
+            # keeps its original time columns), so we do not map another column to time.
+            colmap = {key: value for key, value in colmap.items() if key != "time"}
+        time_names = colmap.get("time", []) if colmap is not None else []
+        time_names = [time_names] if isinstance(time_names, str) else list(time_names)
+        estimate_time = not any(name in table.columns for name in ["time"] + time_names)
+        if estimate_time:
+            table = table.assign(time=0.0)
 
         super().__init__(
-            self.apt_table,
+            table,
             colmap=colmap,
             saturation_mags=saturation_mags,
             **kwargs,
         )
-        # assign time based on https://roman.gsfc.nasa.gov/science/High_Latitude_Time_Domain_Survey.html
 
-        if "time" not in self._table.columns:
-            self.survey_values.update(self._additional_survey_values)
+        # Assign the times based on https://roman.gsfc.nasa.gov/science/High_Latitude_Time_Domain_Survey.html
+        if estimate_time:
+            for key, value in self._additional_survey_values.items():
+                if self.survey_values.get(key) is None:
+                    self.survey_values[key] = copy.deepcopy(value)
             if not self.survey_values["component_start_time"]:
-                self.infer_component_start_time(
-                    field_time_offset=self.safe_get_survey_value("field_time_offset"),
-                    after_component_delay_time=self.safe_get_survey_value("after_component_delay_time"),
-                )
+                self.infer_component_start_time()
             self._assign_time()
 
     @classmethod
@@ -707,8 +706,7 @@ class RomanObsTable(ObsTable):
         nepoch = {}
         survey_start_time = self.safe_get_survey_value("survey_start_time")
         cadence = self.safe_get_survey_value("cadence")
-        field_time_offset = self.safe_get_survey_value("field_time_offset")
-        component_start_time = self.safe_get_survey_value("component_start_time")
+        component_start_time = {}
         for field_name, field, time_offset in zip(
             ["North", "South"], [north_field, south_field], field_time_offset, strict=True
         ):
@@ -750,40 +748,55 @@ class RomanObsTable(ObsTable):
                     idx = pass_number == table.PASS
                     self._table.loc[field & idx, "time"] = time
 
-    def _append_apt_table(self):
-        self.apt_table["zp_abmag"] = 0.0
-        self.apt_table["N_Eff_Pix"] = 0.0
-        self.apt_table["zodi_countrate_min"] = 0.0
-        self.apt_table["thermal_countrate"] = 0.0
-        if "mjd_start" not in self.apt_table.columns:
-            self.apt_table["time"] = 0.0
+    def _derive_noise_columns(self):
+        """Derive the noise-related columns (zero point, PSF footprint, and background count rates)
+        for each row from its filter, using the Roman characterization tables. Also assigns the
+        HLTDS survey component of each row from its pass number (or "NA" if there is no PASS column).
+        """
+        if "filter" not in self._table.columns:
+            raise KeyError("RomanObsTable requires a filter column to compute the noise values.")
+        filters = self._table["filter"].to_numpy()
 
-        for f in np.unique(self.apt_table.BANDPASS):
-            if f == "PRISM" or f == "GRISM":
+        # Look up the values for each filter. Spectroscopic rows are left at zero.
+        lookups = {
+            "zp_abmag": (self.zp_table, "element", "ABMag"),
+            "N_Eff_Pix": (self.psf_table, "Filter", "N_Eff_Pix"),
+            "zodi_countrate_min": (self.zodiacal_table, "filter", "rate"),
+            "thermal_countrate": (self.thermal_table, "filter", "rate"),
+        }
+        values = {col: np.zeros(len(filters)) for col in lookups}
+        for filt in np.unique(filters):
+            if filt in ("PRISM", "GRISM"):
                 continue
-            zp_abmag = self.zp_table.loc[self.zp_table.element == f, "ABMag"].to_numpy()[0]
-            self.apt_table.loc[f == self.apt_table.BANDPASS, "zp_abmag"] = zp_abmag
-            n_eff_pix = self.psf_table.loc[self.psf_table["Filter"] == f, "N_Eff_Pix"].to_numpy()[0]
-            self.apt_table.loc[f == self.apt_table.BANDPASS, "N_Eff_Pix"] = n_eff_pix
-            sigma_zodi_min = self.zodiacal_table.loc[self.zodiacal_table["filter"] == f, "rate"].to_numpy()[0]
-            self.apt_table.loc[f == self.apt_table.BANDPASS, "zodi_countrate_min"] = sigma_zodi_min
-            sigma_thermal = self.thermal_table.loc[self.thermal_table["filter"] == f, "rate"].to_numpy()[0]
-            self.apt_table.loc[f == self.apt_table.BANDPASS, "thermal_countrate"] = sigma_thermal
+            mask = filters == filt
+            for col, (char_table, filter_col, value_col) in lookups.items():
+                match = char_table.loc[char_table[filter_col] == filt, value_col].to_numpy()
+                if len(match) == 0:
+                    raise ValueError(f"No Roman {value_col} value found for filter '{filt}'.")
+                values[col][mask] = match[0]
+
+        for col, col_values in values.items():
+            self.add_column(col, col_values, overwrite=True)
+        self.add_column("zp", mag2flux(values["zp_abmag"]), overwrite=True)
 
         ## We don't need to map exposure time since new APT files includes exposure time column.
         ## Keeping these for now for the record.
-        # self.apt_table["exptime"] = 0.0
-        # for mat_number in np.unique(self.apt_table.MA_TABLE_NUMBER):
-        #     exptime = self.ma_table.loc[self.ma_table["MATableNumber"] == mat_number,
-        #     "Exptime"].to_numpy()[0]
-        #     self.apt_table.loc[mat_number == self.apt_table.MA_TABLE_NUMBER, "exptime"] = exptime
+        # exptime = np.zeros(len(filters))
+        # for mat_number in np.unique(self._table["MA_TABLE_NUMBER"]):
+        #     exptime[self._table["MA_TABLE_NUMBER"] == mat_number] = self.ma_table.loc[
+        #         self.ma_table["MATableNumber"] == mat_number, "Exptime"
+        #     ].to_numpy()[0]
+        # self.add_column("exptime", exptime, overwrite=True)
 
-        # map survey name for HLTDS
-        self.apt_table["SURVEY_COMPONENT"] = self.apt_table.apply(
-            lambda row: _assign_survey_component(row, self.pass_map), axis=1
-        )
-
-        self.apt_table["zp_nJy"] = mag2flux(self.apt_table["zp_abmag"])
+        # Map the pass number to the HLTDS survey component (with "CC" as the default).
+        if "PASS" in self._table.columns and self.pass_map is not None:
+            pass_numbers = self._table["PASS"].to_numpy()
+            components = np.full(len(pass_numbers), "CC", dtype=object)
+            for component, component_passes in self.pass_map.items():
+                components[np.isin(pass_numbers, component_passes)] = component
+        else:
+            components = np.full(len(filters), "NA", dtype=object)
+        self.add_column("SURVEY_COMPONENT", components, overwrite=True)
 
     @cite_function
     def readnoise_func(self, exptime):
