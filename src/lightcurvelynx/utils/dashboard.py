@@ -286,8 +286,7 @@ def _lightcurve_figure(
         showlegend=True,
         dragmode="zoom",
         hoverlabel=dict(bgcolor="white", font_color="black"),
-        width=800,
-        height=500 * len(survey_data),
+        height=400 * len(survey_data),  # Scale height with the number of surveys.
     )
 
     return fig
