@@ -293,7 +293,7 @@ def create_dashboard(results, model=None, survey_info=None):
         continuous_update=False,
     )
     hide_internal = widgets.Checkbox(
-        value=False,
+        value=True,
         description="Hide Internal Nodes",
         indent=False,
         style={"description_width": "initial"},
