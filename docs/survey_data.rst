@@ -59,6 +59,16 @@ Roman Simulated Data (RomanObsTable)
 -------------------------------------------------------------------------------
 The ``RomanObsTable`` class stores pointing and noise information from the `Nancy Grace Roman Space Telescope <https://roman.gsfc.nasa.gov>`__'s simulated survey data. The survey-specific constants are set to the values defined in the `Roman documentation <https://roman-docs.stsci.edu/>`__ and the `Roman GitHub repository <https://github.com/RomanSpaceTelescope>`__. 
 
+The ``RomanObsTable.from_mast_query`` function builds a table of real observations from the `MAST <https://mast.stsci.edu>`__ archive, with one row per detector per imaging exposure::
+
+    obstable = RomanObsTable.from_mast_query(program_id=1055, start_date="2026-11-04", end_date="2026-11-05")
+
+Each detector is a 4096 x 4096 pixel square, so a source near the edge of a detector is matched to the correct exposures. Large queries take several minutes, so you may want to run the two steps separately and save the queried table for reuse::
+
+    metadata = RomanObsTable.query_mast_table(program_id=1055)
+    metadata.to_parquet("roman1055_mast.parquet")
+    obstable = RomanObsTable.from_mast_table(metadata)
+
 Special preprocessing is needed to handle spectroscopic observations, as spectral simulation within LightCurveLynx is still in early testing. Please contact the LightCurveLynx team if you need help with this.
 
 

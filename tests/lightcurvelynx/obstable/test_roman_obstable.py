@@ -1,3 +1,4 @@
+import datetime
 import warnings
 
 import astropy.units as u
@@ -5,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from astropy.coordinates import SkyCoord
+from astropy.table import Table
 
 from lightcurvelynx import _LIGHTCURVELYNX_TEST_DATA_DIR
 from lightcurvelynx.astro_utils.detector_footprint import DetectorFootprint
@@ -12,6 +14,7 @@ from lightcurvelynx.obstable.roman_obstable import (
     ROMAN_PIXEL_SCALE,
     RomanObsTable,
     RomanPoissonFluxNoiseModel,
+    _mast_time_criterion,
     _roman_detector_radius,
 )
 
@@ -271,3 +274,246 @@ def test_from_detector_table_overrides():
     assert 0 not in obstable.range_search(*offset_from_detector(0.0, 120.0))
     assert 0 in obstable.range_search(*offset_from_detector(90.0, 50.0))
     assert 0 not in obstable.range_search(*offset_from_detector(90.0, 60.0))
+
+
+def make_mast_table():
+    """Make a made-up MAST metadata table with two imaging exposures of two detectors
+    each and one spectroscopic exposure. MAST gives some times without fractional seconds.
+    """
+    return pd.DataFrame(
+        {
+            "fileSetName": [
+                "r0105502001001001001_0001_wfi01_f146",
+                "r0105502001001001001_0001_wfi02_f146",
+                "r0105502001001001001_0002_wfi01_f146",
+                "r0105502001001001001_0002_wfi02_f146",
+                "r0105502001001002001_0001_wfi01_grism",
+            ],
+            "visit_id": ["0105502001001001001"] * 4 + ["0105502001001002001"],
+            "detector": ["WFI01", "WFI02", "WFI01", "WFI02", "WFI01"],
+            "exposure_type": ["WFI_IMAGE"] * 4 + ["WFI_SPECTRAL"],
+            "optical_element": ["F146"] * 4 + ["GRISM"],
+            "ra": [250.4, 250.6, 250.4, 250.6, 250.4],
+            "dec": [36.3, 36.4, 36.3, 36.4, 36.3],
+            "pa_aperture": [178.5, 178.6, 178.5, 178.6, 178.5],
+            "pa_v3": [238.9] * 5,
+            "pointing_engineering_source": ["CALCULATED"] * 5,
+            "ma_table_number": [1049] * 5,
+            "exposure_time": [66.4] * 5,
+            "exposure_start_time": [
+                "2026-11-04T12:00:00.0000000",
+                "2026-11-04T12:00:00.0000000",
+                "2026-11-04T12:01:00",
+                "2026-11-04T12:01:00",
+                "2026-11-04T13:00:00.0000000",
+            ],
+            "exposure_end_time": [
+                "2026-11-04T12:00:10.0000000",
+                "2026-11-04T12:00:10.0000000",
+                "2026-11-04T12:01:10.5000000",
+                "2026-11-04T12:01:10.5000000",
+                "2026-11-04T13:01:00.0000000",
+            ],
+        }
+    )
+
+
+def test_from_mast_table():
+    """Test that we can build a RomanObsTable from MAST metadata."""
+    table = make_mast_table()
+    original = table.copy()
+    with pytest.warns(UserWarning, match="1 rows that are not imaging exposures"):
+        obstable = RomanObsTable.from_mast_table(table)
+    pd.testing.assert_frame_equal(table, original)
+
+    assert len(obstable) == 4
+    assert obstable.uses_footprint()
+    assert obstable.radius < 0.1
+    np.testing.assert_allclose(obstable["ra"], [250.4, 250.6, 250.4, 250.6])
+    np.testing.assert_allclose(obstable["dec"], [36.3, 36.4, 36.3, 36.4])
+    np.testing.assert_allclose(obstable["rotation"], [178.5, 178.6, 178.5, 178.6])
+    np.testing.assert_allclose(obstable["PA"], 238.9)
+    np.testing.assert_allclose(obstable["exptime"], 66.4)
+    assert list(obstable["filter"]) == ["F146"] * 4
+    assert list(obstable["detector"]) == ["WFI01", "WFI02", "WFI01", "WFI02"]
+    assert list(obstable["EXPOSURE"]) == [1, 1, 2, 2]
+    assert list(obstable["visit_id"]) == ["0105502001001001001"] * 4
+    assert list(obstable["pointing"]) == ["measured"] * 4
+    for col, value in [("PLAN", 2), ("PASS", 1), ("SEGMENT", 1), ("OBSERVATION", 1), ("VISIT", 1)]:
+        assert list(obstable[col]) == [value] * 4
+
+    # The time is the middle of the exposure (in MJD). 2026-11-04 is MJD 61348.
+    seconds = np.array([5.0, 5.0, 65.25, 65.25])
+    np.testing.assert_allclose(obstable["mjd_start"], 61348.5 + np.array([0.0, 0.0, 60.0, 60.0]) / 86400.0)
+    np.testing.assert_allclose(obstable["time"], 61348.5 + seconds / 86400.0, rtol=0.0, atol=1e-8)
+    assert 0 in obstable.range_search(250.4, 36.3)
+
+    # We can use a different column for the time.
+    colmap = {**RomanObsTable._default_colnames, "time": "mjd_start"}
+    with pytest.warns(UserWarning, match="not imaging exposures"):
+        obstable = RomanObsTable.from_mast_table(table, colmap=colmap)
+    np.testing.assert_allclose(obstable["time"], obstable["mjd_start"])
+
+
+def test_from_mast_table_invalid_rows():
+    """Test how we handle MAST rows that are incomplete, duplicated, or only have planned pointings."""
+    table = make_mast_table().iloc[:4].copy()
+
+    planned = table.copy()
+    planned.loc[1, "pointing_engineering_source"] = "PLANNED"
+    with pytest.warns(UserWarning, match="1 of 4 rows only have a planned pointing"):
+        obstable = RomanObsTable.from_mast_table(planned)
+    assert len(obstable) == 4
+    assert list(obstable["pointing"]) == ["measured", "planned", "measured", "measured"]
+
+    incomplete = table.copy()
+    incomplete.loc[2, "pa_aperture"] = np.nan
+    with pytest.warns(UserWarning, match="Dropping 1 rows without a position"):
+        obstable = RomanObsTable.from_mast_table(incomplete)
+    assert len(obstable) == 3
+
+    with pytest.raises(ValueError, match="more than one row for the same detector"):
+        RomanObsTable.from_mast_table(pd.concat([table, table.iloc[[0]]], ignore_index=True))
+    with pytest.raises(KeyError, match="pa_aperture"):
+        RomanObsTable.from_mast_table(table.drop(columns="pa_aperture"))
+    with pytest.raises(ValueError, match="No imaging exposures"), pytest.warns(UserWarning):
+        RomanObsTable.from_mast_table(make_mast_table().iloc[[4]])
+
+
+def test_mast_time_criterion():
+    """Test the MAST search criteria for the date limits."""
+    assert _mast_time_criterion() is None
+    assert _mast_time_criterion("2026-11-04", "2026-11-05") == (
+        "2026-11-04T00:00:00..2026-11-05T23:59:59.999999"
+    )
+    assert _mast_time_criterion(start_date=datetime.date(2026, 11, 4)) == ">=2026-11-04T00:00:00"
+    assert _mast_time_criterion(end_date="2026-11-04") == "<=2026-11-04T23:59:59.999999"
+    assert _mast_time_criterion("2026-11-04", "2026-11-04") == (
+        "2026-11-04T00:00:00..2026-11-04T23:59:59.999999"
+    )
+
+    with pytest.raises(ValueError, match="after end_date"):
+        _mast_time_criterion("2026-11-05", "2026-11-04")
+    for bad_date in ["2026-11-04T12:00", "2026-11-4", "20261104", "2026-02-30", "Nov 4 2026"]:
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            _mast_time_criterion(start_date=bad_date)
+    for bad_date in [61348.0, 61348, datetime.datetime(2026, 11, 4), pd.Timestamp("2026-11-04")]:
+        with pytest.raises(TypeError):
+            _mast_time_criterion(end_date=bad_date)
+
+
+class FakeMastMissions:
+    """A stand-in for astroquery's MastMissions that returns rows from a given table.
+
+    Parameters
+    ----------
+    table : pandas.core.frame.DataFrame
+        The rows to return.
+    total : int, optional
+        The number of rows to report for a count query. Defaults to the length of the table.
+    """
+
+    def __init__(self, table, total=None):
+        self.table = table
+        self.calls = []
+        self.total = len(table) if total is None else total
+
+    def __call__(self, mission):
+        """Mimic the MastMissions constructor."""
+        assert mission == "roman_wfi"
+        return self
+
+    def query_criteria(
+        self, count_only=False, select_cols=None, limit=None, offset=0, sort_by=None, **criteria
+    ):
+        """Mimic MastMissions.query_criteria."""
+        self.calls.append({"count_only": count_only, "limit": limit, "offset": offset, **criteria})
+        if count_only:
+            return self.total
+        return Table.from_pandas(self.table[select_cols].iloc[offset : offset + limit])
+
+
+@pytest.fixture
+def fake_mast(monkeypatch):
+    """Replace MastMissions with a FakeMastMissions that returns the rows of a given table."""
+    import astroquery.mast.missions
+
+    def _make(table, total=None):
+        fake = FakeMastMissions(table, total=total)
+        monkeypatch.setattr(astroquery.mast.missions, "MastMissions", fake)
+        return fake
+
+    return _make
+
+
+def test_query_mast_table(fake_mast):
+    """Test that we query MAST in pages and combine the results."""
+    table = make_mast_table()
+    fake = fake_mast(table)
+    metadata = RomanObsTable.query_mast_table(
+        program_id=1055,
+        start_date="2026-11-04",
+        end_date="2026-11-05",
+        page_size=2,
+    )
+    assert len(metadata) == 5
+    assert list(metadata["fileSetName"]) == list(table["fileSetName"])
+    np.testing.assert_allclose(metadata["pa_aperture"], table["pa_aperture"])
+
+    # One count query, then three pages of (at most) two rows.
+    assert [call["offset"] for call in fake.calls] == [0, 0, 2, 4]
+    assert fake.calls[0]["count_only"]
+    for call in fake.calls:
+        assert call["program"] == 1055
+        assert call["dataset_category"] == "detector"
+        assert call["exposure_start_time"] == "2026-11-04T00:00:00..2026-11-05T23:59:59.999999"
+
+    # Without dates, we do not limit the exposure times.
+    fake = fake_mast(table)
+    RomanObsTable.query_mast_table(program_id=1055)
+    assert "exposure_start_time" not in fake.calls[0]
+
+
+def test_query_mast_table_errors(fake_mast):
+    """Test that we raise errors for invalid queries and incomplete results."""
+    table = make_mast_table()
+    fake_mast(table.iloc[:0])
+    with pytest.raises(ValueError, match="no Roman WFI detector data"):
+        RomanObsTable.query_mast_table(program_id=1055)
+
+    fake_mast(table, total=7)
+    with pytest.raises(RuntimeError, match="Expected 7 unique datasets"):
+        RomanObsTable.query_mast_table(program_id=1055)
+
+    fake_mast(pd.concat([table, table.iloc[[0]]], ignore_index=True))
+    with pytest.raises(RuntimeError, match="unique"):
+        RomanObsTable.query_mast_table(program_id=1055)
+
+    fake = fake_mast(table)
+    with pytest.raises(TypeError):
+        RomanObsTable.query_mast_table(1055)
+    with pytest.raises(TypeError, match="program_id"):
+        RomanObsTable.query_mast_table(program_id="1055")
+    with pytest.raises(ValueError, match="page_size"):
+        RomanObsTable.query_mast_table(program_id=1055, page_size=0)
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        RomanObsTable.query_mast_table(program_id=1055, start_date="2026-11-04T12:00")
+    assert fake.calls == []
+
+
+def test_from_mast_query(fake_mast):
+    """Test that we can query MAST and build a RomanObsTable in one call."""
+    fake = fake_mast(make_mast_table())
+    with pytest.warns(UserWarning, match="not imaging exposures"):
+        obstable = RomanObsTable.from_mast_query(
+            program_id=1055,
+            start_date=datetime.date(2026, 11, 4),
+            end_date=datetime.date(2026, 11, 4),
+            radius=0.2,
+        )
+    assert len(obstable) == 4
+    assert obstable.radius == 0.2
+    assert fake.calls[0]["exposure_start_time"] == "2026-11-04T00:00:00..2026-11-04T23:59:59.999999"
+
+    with pytest.raises(TypeError):
+        RomanObsTable.from_mast_query(1055)

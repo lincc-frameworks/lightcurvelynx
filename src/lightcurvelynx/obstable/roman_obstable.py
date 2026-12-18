@@ -1,4 +1,8 @@
+import datetime
+import logging
+import re
 import warnings
+from numbers import Integral
 from urllib.parse import urlparse
 
 import numpy as np
@@ -13,6 +17,8 @@ from lightcurvelynx.noise_models.base_noise_models import PoissonFluxNoiseModel
 from lightcurvelynx.noise_models.noise_utils import poisson_bandflux_std
 from lightcurvelynx.obstable.obs_table import ObsTable
 from lightcurvelynx.utils.data_download import download_data_file_if_needed
+
+logger = logging.getLogger(__name__)
 
 ROMAN_PIXEL_SCALE = 0.11
 """The pixel scale for Roman in arcseconds per pixel.
@@ -126,6 +132,177 @@ def _get_ma_table(ma_table_path=None):
     ma_table = pd.read_csv(ma_table_file)
 
     return ma_table
+
+
+_MAST_COLUMNS = [
+    "fileSetName",
+    "visit_id",
+    "detector",
+    "exposure_type",
+    "optical_element",
+    "ra",
+    "dec",
+    "pa_aperture",
+    "pa_v3",
+    "pointing_engineering_source",
+    "ma_table_number",
+    "exposure_time",
+    "exposure_start_time",
+    "exposure_end_time",
+]
+"""The columns of the MAST Roman WFI metadata that are used to build a detector-level table."""
+
+_VISIT_ID_PARTS = {
+    "PLAN": slice(5, 7),
+    "PASS": slice(7, 10),
+    "SEGMENT": slice(10, 13),
+    "OBSERVATION": slice(13, 16),
+    "VISIT": slice(16, 19),
+}
+"""The location of each part of a Roman visit ID (PPPPPCCAAASSSOOOVVV): program, plan (CC),
+pass (AAA), segment, observation, and visit."""
+
+_MJD_EPOCH = pd.Timestamp("1858-11-17")
+"""The time at which the modified Julian date (MJD) is zero."""
+
+
+def _parse_mast_date(value, name):
+    """Check that a value is a calendar date.
+
+    Parameters
+    ----------
+    value : str or datetime.date
+        The date, either as a "YYYY-MM-DD" string or a datetime.date object.
+    name : str
+        The name of the parameter, used in error messages.
+
+    Returns
+    -------
+    date : datetime.date
+        The date.
+    """
+    # A datetime (including a pandas Timestamp) is also a date, so we check for it first.
+    if isinstance(value, datetime.datetime):
+        raise TypeError(f"{name} must be a date without a time of day, got {value!r}")
+    if isinstance(value, datetime.date):
+        return value
+    if isinstance(value, str):
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value.strip()):
+            try:
+                return datetime.date.fromisoformat(value.strip())
+            except ValueError:
+                pass  # Raise the error below.
+        raise ValueError(f"{name} must be a date in the form YYYY-MM-DD, got {value!r}")
+    raise TypeError(f"{name} must be a 'YYYY-MM-DD' string or a datetime.date, got {type(value).__name__}")
+
+
+def _mast_time_criterion(start_date=None, end_date=None):
+    """Create the MAST search criterion for exposures that start between two dates.
+
+    Parameters
+    ----------
+    start_date : str or datetime.date, optional
+        The first date (UTC) to include, as a "YYYY-MM-DD" string or a datetime.date.
+        If None, there is no lower limit.
+    end_date : str or datetime.date, optional
+        The last date (UTC) to include, as a "YYYY-MM-DD" string or a datetime.date.
+        If None, there is no upper limit.
+
+    Returns
+    -------
+    criterion : str or None
+        The MAST search string for the exposure start time, or None if there are no limits.
+    """
+    start = None if start_date is None else _parse_mast_date(start_date, "start_date")
+    end = None if end_date is None else _parse_mast_date(end_date, "end_date")
+    if start is not None and end is not None and start > end:
+        raise ValueError(f"start_date ({start}) is after end_date ({end})")
+
+    # Both dates are inclusive, so we use the start of the first day and the end of the last day.
+    start_str = None if start is None else f"{start.isoformat()}T00:00:00"
+    end_str = None if end is None else f"{end.isoformat()}T23:59:59.999999"
+    if start_str is not None and end_str is not None:
+        return f"{start_str}..{end_str}"
+    if start_str is not None:
+        return f">={start_str}"
+    if end_str is not None:
+        return f"<={end_str}"
+    return None
+
+
+def _mast_to_detector_table(metadata):
+    """Convert the MAST Roman WFI metadata into a detector-level table that can be
+    used with RomanObsTable.from_detector_table.
+
+    Parameters
+    ----------
+    metadata : pandas.core.frame.DataFrame
+        The MAST metadata with one row per detector per exposure, including the
+        columns in _MAST_COLUMNS.
+
+    Returns
+    -------
+    table : pandas.core.frame.DataFrame
+        The table with one row per detector per imaging exposure.
+    """
+    missing = [col for col in _MAST_COLUMNS if col not in metadata.columns]
+    if missing:
+        raise KeyError(f"MAST table is missing required columns: {missing}")
+
+    # Only keep the imaging exposures.
+    is_image = (metadata["exposure_type"] == "WFI_IMAGE").to_numpy()
+    if not is_image.all():
+        left_out = metadata.loc[~is_image, "exposure_type"].value_counts().to_dict()
+        warnings.warn(f"Dropping {(~is_image).sum()} rows that are not imaging exposures: {left_out}")
+    meta = metadata[is_image].reset_index(drop=True)
+
+    # We use pandas instead of astropy.time to parse the times, because MAST mixes times
+    # with and without fractional seconds.
+    start = pd.to_datetime(meta["exposure_start_time"], format="ISO8601")
+    end = pd.to_datetime(meta["exposure_end_time"], format="ISO8601")
+    mjd_start = (start - _MJD_EPOCH) / pd.Timedelta(days=1)
+    mjd_end = (end - _MJD_EPOCH) / pd.Timedelta(days=1)
+
+    visit_id = meta["visit_id"].astype(str)
+    table = pd.DataFrame(
+        {
+            "RA": meta["ra"].astype(float),  # The center of the detector (degrees)
+            "DEC": meta["dec"].astype(float),  # The center of the detector (degrees)
+            "rotation": meta["pa_aperture"].astype(float),  # Position angle of the detector's y axis
+            "PA": meta["pa_v3"].astype(float),  # Position angle of the spacecraft's V3 axis
+            "BANDPASS": meta["optical_element"],
+            "MA_TABLE_NUMBER": meta["ma_table_number"],
+            "EXPOSURE_TIME": meta["exposure_time"].astype(float),  # seconds
+            **{name: visit_id.str[part].astype(int) for name, part in _VISIT_ID_PARTS.items()},
+            "EXPOSURE": meta["fileSetName"].astype(str).str.split("_").str[1].astype(int),
+            "visit_id": visit_id,
+            "detector": meta["detector"],
+            "start_utc": start,
+            "end_utc": end,
+            "mjd_start": mjd_start,
+            "mjd_mid": 0.5 * (mjd_start + mjd_end),
+            "pointing": np.where(meta["pointing_engineering_source"] == "CALCULATED", "measured", "planned"),
+        }
+    )
+
+    incomplete = table[["RA", "DEC", "rotation", "mjd_mid"]].isna().any(axis=1)
+    if incomplete.any():
+        warnings.warn(f"Dropping {incomplete.sum()} rows without a position, rotation, or time.")
+        table = table[~incomplete]
+    if len(table) == 0:
+        raise ValueError("No imaging exposures with a position, rotation, and time in the MAST table.")
+    if table.duplicated(["visit_id", "EXPOSURE", "detector"]).any():
+        raise ValueError("Some exposures have more than one row for the same detector.")
+
+    # Rows with a planned (instead of measured) pointing can be off by several arcminutes.
+    num_planned = (table["pointing"] == "planned").sum()
+    if num_planned > 0:
+        warnings.warn(
+            f"{num_planned} of {len(table)} rows only have a planned pointing, which can be off by "
+            "several arcminutes. Use the 'pointing' column to filter them out."
+        )
+
+    return table.sort_values(["mjd_mid", "visit_id", "EXPOSURE", "detector"], ignore_index=True)
 
 
 def _assign_survey_component(row, pass_map):
@@ -358,6 +535,147 @@ class RomanObsTable(ObsTable):
             )
 
         return obstable
+
+    @staticmethod
+    def query_mast_table(*, program_id, start_date=None, end_date=None, page_size=5000):
+        """Query MAST for the metadata of a Roman WFI program, with one row per detector
+        per exposure. Use RomanObsTable.from_mast_table to turn the result into a RomanObsTable.
+
+        Note
+        ----
+        Large queries are slow (about 5 minutes for 30,000 rows), so you may want to save the
+        resulting table (e.g. with table.to_parquet) and reuse it. The results are not cached.
+
+        Parameters
+        ----------
+        program_id : int
+            The Roman program ID, such as 1055.
+        start_date : str or datetime.date, optional
+            The first date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
+            a datetime.date. The whole day is included. If None, there is no lower limit.
+        end_date : str or datetime.date, optional
+            The last date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
+            a datetime.date. The whole day is included. If None, there is no upper limit.
+        page_size : int, optional
+            The number of rows to request from MAST at a time.
+            Default: 5000
+
+        Returns
+        -------
+        metadata : pandas.core.frame.DataFrame
+            The MAST metadata with one row per detector per exposure.
+        """
+        if isinstance(program_id, bool) or not isinstance(program_id, Integral):
+            raise TypeError(f"program_id must be an integer, got {program_id!r}")
+        if isinstance(page_size, bool) or not isinstance(page_size, Integral) or page_size <= 0:
+            raise ValueError(f"page_size must be a positive integer, got {page_size!r}")
+
+        criteria = {"program": int(program_id), "dataset_category": "detector"}
+        time_range = _mast_time_criterion(start_date, end_date)
+        if time_range is not None:
+            criteria["exposure_start_time"] = time_range
+
+        # Only import astroquery's MAST module when it is needed.
+        from astroquery.exceptions import MaxResultsWarning
+        from astroquery.mast.missions import MastMissions
+
+        missions = MastMissions(mission="roman_wfi")
+        total = missions.query_criteria(count_only=True, **criteria)
+        if total == 0:
+            raise ValueError(f"MAST has no Roman WFI detector data for {criteria}")
+
+        # MAST returns a limited number of rows per query, so we request the pages in turn.
+        pages = []
+        num_rows = 0
+        while num_rows < total:
+            with warnings.catch_warnings():
+                # A full page is expected here. The total number of rows is checked below.
+                warnings.simplefilter("ignore", MaxResultsWarning)
+                page = missions.query_criteria(
+                    select_cols=_MAST_COLUMNS,
+                    sort_by="fileSetName",
+                    limit=page_size,
+                    offset=num_rows,
+                    **criteria,
+                )
+            if len(page) == 0:
+                break
+            pages.append(page.to_pandas())
+            num_rows += len(page)
+            logger.info(f"Retrieved {num_rows} of {total} rows from MAST.")
+
+        metadata = pd.concat(pages, ignore_index=True) if pages else pd.DataFrame(columns=_MAST_COLUMNS)
+        if len(metadata) != total or not metadata["fileSetName"].is_unique:
+            raise RuntimeError(
+                f"Expected {total} unique datasets from MAST, but got {len(metadata)} rows "
+                f"with {metadata['fileSetName'].nunique()} unique names."
+            )
+        return metadata
+
+    @classmethod
+    def from_mast_table(cls, table, **kwargs):
+        """Construct a detector-level RomanObsTable from MAST metadata, such as the table
+        returned by RomanObsTable.query_mast_table.
+
+        Only the imaging exposures are used. Each row's position is the center of the detector,
+        its rotation is the position angle of the detector's y axis ("pa_aperture"), and its time
+        is the middle of the exposure (in MJD). Rows that only have a planned pointing are kept,
+        but can be found with the "pointing" column.
+
+        Parameters
+        ----------
+        table : pandas.core.frame.DataFrame
+            The MAST metadata with one row per detector per exposure.
+        **kwargs : dict
+            Additional keyword arguments to pass to RomanObsTable.from_detector_table. By default,
+            the column map uses the middle of the exposure ("mjd_mid") as the time.
+
+        Returns
+        -------
+        obstable : RomanObsTable
+            A RomanObsTable object with one row per detector per imaging exposure.
+        """
+        detector_table = _mast_to_detector_table(table)
+        if kwargs.get("colmap") is None:
+            kwargs["colmap"] = {**cls._default_colnames, "time": "mjd_mid"}
+        return cls.from_detector_table(detector_table, **kwargs)
+
+    @classmethod
+    def from_mast_query(cls, *, program_id, start_date=None, end_date=None, page_size=5000, **kwargs):
+        """Query MAST for a Roman WFI program and construct a detector-level RomanObsTable.
+
+        This is the same as calling RomanObsTable.query_mast_table and then
+        RomanObsTable.from_mast_table. Since large queries are slow, you may want to call
+        those separately and save the queried table.
+
+        Parameters
+        ----------
+        program_id : int
+            The Roman program ID, such as 1055.
+        start_date : str or datetime.date, optional
+            The first date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
+            a datetime.date. The whole day is included. If None, there is no lower limit.
+        end_date : str or datetime.date, optional
+            The last date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
+            a datetime.date. The whole day is included. If None, there is no upper limit.
+        page_size : int, optional
+            The number of rows to request from MAST at a time.
+            Default: 5000
+        **kwargs : dict
+            Additional keyword arguments to pass to RomanObsTable.from_mast_table.
+
+        Returns
+        -------
+        obstable : RomanObsTable
+            A RomanObsTable object with one row per detector per imaging exposure.
+        """
+        metadata = cls.query_mast_table(
+            program_id=program_id,
+            start_date=start_date,
+            end_date=end_date,
+            page_size=page_size,
+        )
+        return cls.from_mast_table(metadata, **kwargs)
 
     def update_time(self):
         """
