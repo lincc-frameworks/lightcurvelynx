@@ -483,8 +483,11 @@ class RomanObsTable(ObsTable):
         RA and DEC columns (in degrees) give the center of each detector.
 
         The footprint is oriented using the "rotation" column: the position angle of the
-        detector in degrees, as defined in `DetectorFootprint`. This is not derived from the
-        table's "PA" column, because that may be the angle of the spacecraft instead of the detector.
+        detector's y axis in degrees, as defined in `DetectorFootprint`. Tables from MAST
+        (see `from_mast_table`) fill it from MAST's "pa_aperture" column. If there is no
+        "rotation" column, a warning is given and a rotation of 0 is used. The "PA" column is
+        not used, because it is the angle of the spacecraft (the V3 axis in tables from MAST),
+        not of each detector.
 
         Parameters
         ----------
