@@ -339,7 +339,14 @@ def test_from_mast_table():
     assert list(obstable["EXPOSURE"]) == [1, 1, 2, 2]
     assert list(obstable["visit_id"]) == ["0105502001001001001"] * 4
     assert list(obstable["pointing"]) == ["measured"] * 4
-    for col, value in [("PLAN", 2), ("PASS", 1), ("SEGMENT", 1), ("OBSERVATION", 1), ("VISIT", 1)]:
+    for col, value in [
+        ("PROGRAM", 1055),
+        ("PLAN", 2),
+        ("PASS", 1),
+        ("SEGMENT", 1),
+        ("OBSERVATION", 1),
+        ("VISIT", 1),
+    ]:
         assert list(obstable[col]) == [value] * 4
 
     # The time is the middle of the exposure (in MJD). 2026-11-04 is MJD 61348.
@@ -458,7 +465,7 @@ def test_query_mast_table(fake_mast):
     table = make_mast_table()
     fake = fake_mast(table)
     metadata = RomanObsTable.query_mast_table(
-        program_id=1055,
+        program_ids=1055,
         start_date="2026-11-04",
         end_date="2026-11-05",
         query_limit=2,
@@ -477,8 +484,17 @@ def test_query_mast_table(fake_mast):
 
     # Without dates, we do not limit the exposure times.
     fake = fake_mast(table)
-    RomanObsTable.query_mast_table(program_id=1055)
+    RomanObsTable.query_mast_table(program_ids=1055)
     assert "exposure_start_time" not in fake.calls[0]
+
+    # Several programs are queried together, without duplicates. One program in a list
+    # is queried as a single number.
+    fake = fake_mast(table)
+    RomanObsTable.query_mast_table(program_ids=[1055, np.int64(1084), 1055])
+    assert all(call["program"] == [1055, 1084] for call in fake.calls)
+    fake = fake_mast(table)
+    RomanObsTable.query_mast_table(program_ids=(1055,))
+    assert all(call["program"] == 1055 for call in fake.calls)
 
 
 def test_query_mast_table_errors(fake_mast):
@@ -486,25 +502,28 @@ def test_query_mast_table_errors(fake_mast):
     table = make_mast_table()
     fake_mast(table.iloc[:0])
     with pytest.raises(ValueError, match="no Roman WFI detector data"):
-        RomanObsTable.query_mast_table(program_id=1055)
+        RomanObsTable.query_mast_table(program_ids=1055)
 
     fake_mast(table, total=7)
     with pytest.raises(RuntimeError, match="Expected 7 unique datasets"):
-        RomanObsTable.query_mast_table(program_id=1055)
+        RomanObsTable.query_mast_table(program_ids=1055)
 
     fake_mast(pd.concat([table, table.iloc[[0]]], ignore_index=True))
     with pytest.raises(RuntimeError, match="unique"):
-        RomanObsTable.query_mast_table(program_id=1055)
+        RomanObsTable.query_mast_table(program_ids=1055)
 
     fake = fake_mast(table)
     with pytest.raises(TypeError):
         RomanObsTable.query_mast_table(1055)
-    with pytest.raises(TypeError, match="program_id"):
-        RomanObsTable.query_mast_table(program_id="1055")
+    for bad in ["1055", 1055.0, True, [1055, "1084"], [1055, True], {1055}]:
+        with pytest.raises(TypeError, match="program_ids"):
+            RomanObsTable.query_mast_table(program_ids=bad)
+    with pytest.raises(ValueError, match="at least one program"):
+        RomanObsTable.query_mast_table(program_ids=[])
     with pytest.raises(ValueError, match="query_limit"):
-        RomanObsTable.query_mast_table(program_id=1055, query_limit=0)
+        RomanObsTable.query_mast_table(program_ids=1055, query_limit=0)
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
-        RomanObsTable.query_mast_table(program_id=1055, start_date="2026-11-04T12:00")
+        RomanObsTable.query_mast_table(program_ids=1055, start_date="2026-11-04T12:00")
     assert fake.calls == []
 
 
@@ -513,7 +532,7 @@ def test_from_mast_query(fake_mast):
     fake = fake_mast(make_mast_table())
     with pytest.warns(UserWarning, match="not imaging exposures"):
         obstable = RomanObsTable.from_mast_query(
-            program_id=1055,
+            program_ids=1055,
             start_date=datetime.date(2026, 11, 4),
             end_date=datetime.date(2026, 11, 4),
             radius=0.2,

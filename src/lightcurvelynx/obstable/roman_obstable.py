@@ -154,17 +154,47 @@ _MAST_COLUMNS = [
 """The columns of the MAST Roman WFI metadata that are used to build a detector-level table."""
 
 _VISIT_ID_PARTS = {
+    "PROGRAM": slice(0, 5),
     "PLAN": slice(5, 7),
     "PASS": slice(7, 10),
     "SEGMENT": slice(10, 13),
     "OBSERVATION": slice(13, 16),
     "VISIT": slice(16, 19),
 }
-"""The location of each part of a Roman visit ID (PPPPPCCAAASSSOOOVVV): program, plan (CC),
+"""The location of each part of a Roman visit ID (PPPPPCCAAASSSOOOVVV): program (PPPPP), plan (CC),
 pass (AAA), segment, observation, and visit."""
 
 _MJD_EPOCH = pd.Timestamp("1858-11-17")
 """The time at which the modified Julian date (MJD) is zero."""
+
+
+def _parse_program_ids(program_ids):
+    """Check the Roman program IDs for a MAST query and return them as a list.
+
+    Parameters
+    ----------
+    program_ids : int or list of int
+        One program ID or a list of program IDs.
+
+    Returns
+    -------
+    program_ids : list of int
+        The program IDs, without duplicates, in the order given.
+    """
+    if isinstance(program_ids, Integral) and not isinstance(program_ids, bool):
+        return [int(program_ids)]
+    if not isinstance(program_ids, (list, tuple, np.ndarray)):
+        raise TypeError(f"program_ids must be an integer or a list of integers, got {program_ids!r}")
+
+    result = []
+    for value in program_ids:
+        if isinstance(value, bool) or not isinstance(value, Integral):
+            raise TypeError(f"program_ids must be an integer or a list of integers, got {program_ids!r}")
+        if int(value) not in result:
+            result.append(int(value))
+    if len(result) == 0:
+        raise ValueError("program_ids must contain at least one program ID.")
+    return result
 
 
 def _parse_mast_date(value, name):
@@ -539,19 +569,20 @@ class RomanObsTable(ObsTable):
         return obstable
 
     @staticmethod
-    def query_mast_table(*, program_id, start_date=None, end_date=None, query_limit=5000):
-        """Query MAST for the metadata of a Roman WFI program, with one row per detector
+    def query_mast_table(*, program_ids, start_date=None, end_date=None, query_limit=5000):
+        """Query MAST for the metadata of one or more Roman WFI programs, with one row per detector
         per exposure. Use RomanObsTable.from_mast_table to turn the result into a RomanObsTable.
 
         Note
         ----
-        Large queries are slow (about 5 minutes for 30,000 rows), so you may want to save the
+        Large queries are slow (about 3 minutes for 37,000 rows), so you may want to save the
         resulting table (e.g. with table.to_parquet) and reuse it. The results are not cached.
 
         Parameters
         ----------
-        program_id : int
-            The Roman program ID, such as 1055.
+        program_ids : int or list of int
+            The Roman program ID, such as 1055, or a list of program IDs, such as [1055, 1084].
+            With a list, the exposures of all the programs are included.
         start_date : str or datetime.date, optional
             The first date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
             a datetime.date. The whole day is included. If None, there is no lower limit.
@@ -567,12 +598,12 @@ class RomanObsTable(ObsTable):
         metadata : pandas.core.frame.DataFrame
             The MAST metadata with one row per detector per exposure.
         """
-        if isinstance(program_id, bool) or not isinstance(program_id, Integral):
-            raise TypeError(f"program_id must be an integer, got {program_id!r}")
         if isinstance(query_limit, bool) or not isinstance(query_limit, Integral) or query_limit <= 0:
             raise ValueError(f"query_limit must be a positive integer, got {query_limit!r}")
 
-        criteria = {"program": int(program_id), "dataset_category": "detector"}
+        program_ids = _parse_program_ids(program_ids)
+        program = program_ids[0] if len(program_ids) == 1 else program_ids
+        criteria = {"program": program, "dataset_category": "detector"}
         time_range = _mast_time_criterion(start_date, end_date)
         if time_range is not None:
             criteria["exposure_start_time"] = time_range
@@ -643,8 +674,8 @@ class RomanObsTable(ObsTable):
         return cls.from_detector_table(detector_table, **kwargs)
 
     @classmethod
-    def from_mast_query(cls, *, program_id, start_date=None, end_date=None, query_limit=5000, **kwargs):
-        """Query MAST for a Roman WFI program and construct a detector-level RomanObsTable.
+    def from_mast_query(cls, *, program_ids, start_date=None, end_date=None, query_limit=5000, **kwargs):
+        """Query MAST for one or more Roman WFI programs and construct a detector-level RomanObsTable.
 
         This is the same as calling RomanObsTable.query_mast_table and then
         RomanObsTable.from_mast_table. Since large queries are slow, you may want to call
@@ -652,8 +683,9 @@ class RomanObsTable(ObsTable):
 
         Parameters
         ----------
-        program_id : int
-            The Roman program ID, such as 1055.
+        program_ids : int or list of int
+            The Roman program ID, such as 1055, or a list of program IDs, such as [1055, 1084].
+            With a list, the exposures of all the programs are included.
         start_date : str or datetime.date, optional
             The first date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
             a datetime.date. The whole day is included. If None, there is no lower limit.
@@ -672,7 +704,7 @@ class RomanObsTable(ObsTable):
             A RomanObsTable object with one row per detector per imaging exposure.
         """
         metadata = cls.query_mast_table(
-            program_id=program_id,
+            program_ids=program_ids,
             start_date=start_date,
             end_date=end_date,
             query_limit=query_limit,

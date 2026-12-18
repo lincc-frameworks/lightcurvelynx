@@ -61,11 +61,11 @@ The ``RomanObsTable`` class stores pointing and noise information from the `Nanc
 
 The ``RomanObsTable.from_mast_query`` function builds a table of real observations from the `MAST <https://mast.stsci.edu>`__ archive, with one row per detector per imaging exposure::
 
-    obstable = RomanObsTable.from_mast_query(program_id=1055, start_date="2026-11-04", end_date="2026-11-05")
+    obstable = RomanObsTable.from_mast_query(program_ids=1055, start_date="2026-11-04", end_date="2026-11-05")
 
-Each detector is a 4096 x 4096 pixel square, so a source near the edge of a detector is matched to the correct exposures. Large queries take several minutes, so you may want to run the two steps separately and save the queried table for reuse::
+To include several programs, give a list such as ``program_ids=[1055, 1084]``; the ``PROGRAM`` column tells them apart. Each detector is a 4096 x 4096 pixel square, so a source near the edge of a detector is matched to the correct exposures. Large queries take a few minutes (about 3 minutes for 37,000 rows), so you may want to run the two steps separately and save the queried table for reuse::
 
-    metadata = RomanObsTable.query_mast_table(program_id=1055)
+    metadata = RomanObsTable.query_mast_table(program_ids=1055)
     metadata.to_parquet("roman1055_mast.parquet")
     obstable = RomanObsTable.from_mast_table(metadata)
 
