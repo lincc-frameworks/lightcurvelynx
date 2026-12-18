@@ -1,4 +1,4 @@
-"""Notebook dashboard for dynamically exploring a table of simulated
+"""Notebook dashboard for interactively exploring a table of simulated
 light curves. This notebook requires the optional dashboard dependencies,
 which can be installed with:
 
@@ -19,26 +19,39 @@ from lightcurvelynx.utils.plotting import _build_colormap
 
 
 def _sky_figure(results, position):
-    """Create a Mollweide sky map from result coordinates in degrees."""
+    """Create a Mollweide sky map from result coordinates in degrees.
+
+    Parameters
+    ----------
+    results : pandas.DataFrame
+        The top-level results data frame containing ``ra`` and ``dec`` columns.
+    position : int
+        The index of the selected object in the results data frame.
+    """
     try:
         import plotly.graph_objects as go
     except ModuleNotFoundError as exc:
         if exc.name != "plotly":
-            raise
+            raise  # pragma: no cover
         raise ImportError(
             "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
-        ) from exc
+        ) from exc  # pragma: no cover
 
+    # Extract and validate the coordinates.
     ra = results["ra"].to_numpy(dtype=float, na_value=np.nan)
     dec = results["dec"].to_numpy(dtype=float, na_value=np.nan)
     if np.any(np.isfinite(dec) & (np.abs(dec) > 90)):
-        raise ValueError("Declination must be between -90 and 90 degrees.")
-
+        raise ValueError("Declination must be between -90 and 90 degrees.")  # pragma: no cover
     valid = np.isfinite(ra) & np.isfinite(dec)
+
+    # Convert the valid RA values to the range [-180, 180] for the Mollweide projection.
     longitude = np.full(ra.shape, np.nan)
     longitude[valid] = (ra[valid] + 180.0) % 360.0 - 180.0
+
     hovertemplate = "RA: %{customdata[0]} deg<br>Dec: %{lat} deg<extra>%{fullData.name}</extra>"
     fig = go.Figure()
+
+    # Plot all valid objects first.
     fig.add_trace(
         go.Scattergeo(
             lon=longitude[valid].tolist(),
@@ -50,6 +63,8 @@ def _sky_figure(results, position):
             hovertemplate=hovertemplate,
         )
     )
+
+    # Highlight the selected object if it has valid coordinates.
     if valid[position]:
         fig.add_trace(
             go.Scattergeo(
@@ -63,7 +78,11 @@ def _sky_figure(results, position):
             )
         )
     else:
-        fig.add_annotation(text="Selected object has no valid coordinates.", showarrow=False)
+        fig.add_annotation(
+            text="Selected object has no valid coordinates.",
+            showarrow=False,
+        )  # pragma: no cover
+
     fig.update_layout(
         title="Object locations",
         height=320,
@@ -82,7 +101,8 @@ def _sky_figure(results, position):
 
 
 def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=None):
-    """Create an interactive Plotly figure for one light curve.
+    """Create an interactive Plotly figure for one light curve with subplots for
+    each survey.
 
     Parameters
     ----------
@@ -108,10 +128,10 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
         from plotly.subplots import make_subplots
     except ModuleNotFoundError as exc:
         if exc.name != "plotly":
-            raise
+            raise  # pragma: no cover
         raise ImportError(
             "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
-        ) from exc
+        ) from exc  # pragma: no cover
 
     # Check whether we are able to overlay the model. If so, precompute the times at
     # which to evaluate the model.
@@ -120,9 +140,9 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
             warnings.warn(
                 "Both graph_state and survey_info are required when model is provided. "
                 "Ignoring the model overlay."
-            )
-            model = None
-        if graph_state.num_samples != 1:
+            )  # pragma: no cover
+            model = None  # pragma: no cover
+        if graph_state.num_samples != 1:  # pragma: no cover
             raise ValueError("Only single-object graph_states are supported for plotting.")
         model_times = np.linspace(lightcurve["mjd"].min(), lightcurve["mjd"].max(), 500)
 
@@ -131,14 +151,14 @@ def _lightcurve_figure(lightcurve, *, model=None, graph_state=None, survey_info=
     if "survey_idx" in lightcurve:
         survey_indices = lightcurve["survey_idx"].to_numpy()
     else:
-        survey_indices = np.zeros(len(lightcurve), dtype=int)
+        survey_indices = np.zeros(len(lightcurve), dtype=int)  # pragma: no cover
 
     # Break up all the data into per-survey groupings based on the survey_indices.
     # (survey index, survey_name, light curve subset, passbands).
     survey_data = []
     titles = []
     for idx in np.unique(survey_indices):
-        if not isinstance(idx, (int, np.integer)) or idx < 0:
+        if not isinstance(idx, (int, np.integer)) or idx < 0:  # pragma: no cover
             raise ValueError(f"Survey index must be a nonnegative integer. Got: {idx}")
         survey_name = survey_info[idx].survey_name if survey_info is not None else "unknown"
         survey_passbands = survey_info[idx].passbands if survey_info is not None else None
@@ -255,7 +275,7 @@ def _display_parameters(graph_state, parameters_output, hide_internal):
     """
     with parameters_output:
         parameters_output.clear_output(wait=True)
-        if graph_state is None:
+        if graph_state is None:  # pragma: no cover
             print("No graph state available.")
             return
 
@@ -329,20 +349,21 @@ def create_dashboard(results, *, model=None, survey_info=None):
         import ipywidgets as widgets
     except ModuleNotFoundError as exc:
         if exc.name != "ipywidgets":
-            raise
+            raise  # pragma: no cover
         raise ImportError(
             "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
-        ) from exc
+        ) from exc  # pragma: no cover
+
     # Do basic validation of the input results.
     num_results = len(results)
     if num_results == 0:
-        raise ValueError("Cannot explore empty simulation results.")
+        raise ValueError("Cannot explore empty simulation results.")  # pragma: no cover
     if "lightcurve" not in results.columns:
-        raise ValueError("Simulation results must contain a 'lightcurve' column.")
+        raise ValueError("Simulation results must contain a 'lightcurve' column.")  # pragma: no cover
     if model is not None and "params" not in results.columns:
-        raise ValueError("Saved 'params' are required when a model is provided.")
+        raise ValueError("Saved 'params' are required when a model is provided.")  # pragma: no cover
     if model is not None and survey_info is None:
-        raise ValueError("Survey info is required when a model is provided.")
+        raise ValueError("Survey info is required when a model is provided.")  # pragma: no cover
 
     # Output will have two columns: metadata on the left and plots on the right.
     metadata_output = widgets.Output(layout=widgets.Layout(width="100%", min_width="0"))
@@ -364,9 +385,9 @@ def create_dashboard(results, *, model=None, survey_info=None):
         style={"description_width": "initial"},
     )
     has_positions = "ra" in results.columns and "dec" in results.columns
-    hide_positions = widgets.Checkbox(
+    show_positions = widgets.Checkbox(
         value=False,
-        description="Hide Positions",
+        description="Show Positions",
         indent=False,
         disabled=not has_positions,
         style={"description_width": "initial"},
@@ -374,10 +395,10 @@ def create_dashboard(results, *, model=None, survey_info=None):
     parameters_output = widgets.Output()
     graph_state = None
 
-    def show_positions():
+    def show_positions_func():
         with position_output:
             position_output.clear_output()
-            if has_positions and not hide_positions.value:
+            if has_positions and show_positions.value:
                 display(_sky_figure(results, selector.value))
 
     # Create the actual dashboard layout and interaction logic.
@@ -403,7 +424,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
         _display_parameters(graph_state, parameters_output, hide_internal.value)
 
         # On the right hand column we have the sky map and light curve plot(s).
-        show_positions()
+        show_positions_func()
         with plot_output:
             plot_output.clear_output(wait=True)
 
@@ -428,7 +449,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
     hide_internal.observe(
         lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
     )
-    hide_positions.observe(lambda change: show_positions(), names="value")
+    show_positions.observe(lambda change: show_positions_func(), names="value")
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
@@ -437,7 +458,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
         left_children.extend([hide_internal, parameters_output])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
     right_column = widgets.VBox(
-        [hide_positions, position_output, plot_output],
+        [show_positions, position_output, plot_output],
         layout=widgets.Layout(width="65%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])

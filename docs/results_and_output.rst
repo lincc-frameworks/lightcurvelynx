@@ -150,7 +150,7 @@ The dashboard displays one object at a time (indexed by row number) with the cor
 
 When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
 
-When  both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map above the light curve shows all objects and highlights the selected object in red. Use **Hide Positions** to hide or show the sky map without changing the light curve.
+When  both ``ra`` and ``dec`` are present in the top-level results data frame, an option to show the Mollweide sky map is provided. Users can check the **Show Positions** checkbox to display this sky map.
 
 To overlay noise-free model curves, users can provide the original model and survey information. The dashboard reconstructs each selected object's state from its saved ``params`` and evaluates the model over the observed MJD range:
 
