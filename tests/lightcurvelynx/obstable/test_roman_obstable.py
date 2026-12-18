@@ -454,20 +454,20 @@ def fake_mast(monkeypatch):
 
 
 def test_query_mast_table(fake_mast):
-    """Test that we query MAST in pages and combine the results."""
+    """Test that we query MAST repeatedly and combine the results."""
     table = make_mast_table()
     fake = fake_mast(table)
     metadata = RomanObsTable.query_mast_table(
         program_id=1055,
         start_date="2026-11-04",
         end_date="2026-11-05",
-        page_size=2,
+        query_limit=2,
     )
     assert len(metadata) == 5
     assert list(metadata["fileSetName"]) == list(table["fileSetName"])
     np.testing.assert_allclose(metadata["pa_aperture"], table["pa_aperture"])
 
-    # One count query, then three pages of (at most) two rows.
+    # One count query, then three queries of (at most) two rows.
     assert [call["offset"] for call in fake.calls] == [0, 0, 2, 4]
     assert fake.calls[0]["count_only"]
     for call in fake.calls:
@@ -501,8 +501,8 @@ def test_query_mast_table_errors(fake_mast):
         RomanObsTable.query_mast_table(1055)
     with pytest.raises(TypeError, match="program_id"):
         RomanObsTable.query_mast_table(program_id="1055")
-    with pytest.raises(ValueError, match="page_size"):
-        RomanObsTable.query_mast_table(program_id=1055, page_size=0)
+    with pytest.raises(ValueError, match="query_limit"):
+        RomanObsTable.query_mast_table(program_id=1055, query_limit=0)
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
         RomanObsTable.query_mast_table(program_id=1055, start_date="2026-11-04T12:00")
     assert fake.calls == []

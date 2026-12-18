@@ -539,7 +539,7 @@ class RomanObsTable(ObsTable):
         return obstable
 
     @staticmethod
-    def query_mast_table(*, program_id, start_date=None, end_date=None, page_size=5000):
+    def query_mast_table(*, program_id, start_date=None, end_date=None, query_limit=5000):
         """Query MAST for the metadata of a Roman WFI program, with one row per detector
         per exposure. Use RomanObsTable.from_mast_table to turn the result into a RomanObsTable.
 
@@ -558,8 +558,8 @@ class RomanObsTable(ObsTable):
         end_date : str or datetime.date, optional
             The last date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
             a datetime.date. The whole day is included. If None, there is no upper limit.
-        page_size : int, optional
-            The number of rows to request from MAST at a time.
+        query_limit : int, optional
+            The maximum number of rows to request from MAST in one query.
             Default: 5000
 
         Returns
@@ -569,8 +569,8 @@ class RomanObsTable(ObsTable):
         """
         if isinstance(program_id, bool) or not isinstance(program_id, Integral):
             raise TypeError(f"program_id must be an integer, got {program_id!r}")
-        if isinstance(page_size, bool) or not isinstance(page_size, Integral) or page_size <= 0:
-            raise ValueError(f"page_size must be a positive integer, got {page_size!r}")
+        if isinstance(query_limit, bool) or not isinstance(query_limit, Integral) or query_limit <= 0:
+            raise ValueError(f"query_limit must be a positive integer, got {query_limit!r}")
 
         criteria = {"program": int(program_id), "dataset_category": "detector"}
         time_range = _mast_time_criterion(start_date, end_date)
@@ -586,27 +586,27 @@ class RomanObsTable(ObsTable):
         if total == 0:
             raise ValueError(f"MAST has no Roman WFI detector data for {criteria}")
 
-        # MAST returns a limited number of rows per query, so we request the pages in turn.
-        pages = []
+        # MAST returns a limited number of rows per query, so we query repeatedly with an offset.
+        results = []
         num_rows = 0
         while num_rows < total:
             with warnings.catch_warnings():
-                # A full page is expected here. The total number of rows is checked below.
+                # A full result is expected here. The total number of rows is checked below.
                 warnings.simplefilter("ignore", MaxResultsWarning)
-                page = missions.query_criteria(
+                result = missions.query_criteria(
                     select_cols=_MAST_COLUMNS,
                     sort_by="fileSetName",
-                    limit=page_size,
+                    limit=query_limit,
                     offset=num_rows,
                     **criteria,
                 )
-            if len(page) == 0:
+            if len(result) == 0:
                 break
-            pages.append(page.to_pandas())
-            num_rows += len(page)
+            results.append(result.to_pandas())
+            num_rows += len(result)
             logger.info(f"Retrieved {num_rows} of {total} rows from MAST.")
 
-        metadata = pd.concat(pages, ignore_index=True) if pages else pd.DataFrame(columns=_MAST_COLUMNS)
+        metadata = pd.concat(results, ignore_index=True) if results else pd.DataFrame(columns=_MAST_COLUMNS)
         if len(metadata) != total or not metadata["fileSetName"].is_unique:
             raise RuntimeError(
                 f"Expected {total} unique datasets from MAST, but got {len(metadata)} rows "
@@ -643,7 +643,7 @@ class RomanObsTable(ObsTable):
         return cls.from_detector_table(detector_table, **kwargs)
 
     @classmethod
-    def from_mast_query(cls, *, program_id, start_date=None, end_date=None, page_size=5000, **kwargs):
+    def from_mast_query(cls, *, program_id, start_date=None, end_date=None, query_limit=5000, **kwargs):
         """Query MAST for a Roman WFI program and construct a detector-level RomanObsTable.
 
         This is the same as calling RomanObsTable.query_mast_table and then
@@ -660,8 +660,8 @@ class RomanObsTable(ObsTable):
         end_date : str or datetime.date, optional
             The last date (UTC) of the exposures to include, as a "YYYY-MM-DD" string or
             a datetime.date. The whole day is included. If None, there is no upper limit.
-        page_size : int, optional
-            The number of rows to request from MAST at a time.
+        query_limit : int, optional
+            The maximum number of rows to request from MAST in one query.
             Default: 5000
         **kwargs : dict
             Additional keyword arguments to pass to RomanObsTable.from_mast_table.
@@ -675,7 +675,7 @@ class RomanObsTable(ObsTable):
             program_id=program_id,
             start_date=start_date,
             end_date=end_date,
-            page_size=page_size,
+            query_limit=query_limit,
         )
         return cls.from_mast_table(metadata, **kwargs)
 
