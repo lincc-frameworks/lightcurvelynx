@@ -34,22 +34,22 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     )
     lsst2 = LSSTObsTable(
         {
-            "obsmjd": times,
+            "expMidptMJD": times,
             "ra": [150.0] * 3,
             "dec": [-30.0] * 3,
-            "filter": ["g"] * 3,
-            "exptime": [0.005] * 3,
-            "maglim": [20.0] * 3,
-            "scibckgnd": [1.0] * 3,
-            "fwhm": [2.3] * 3,
+            "band": ["g"] * 3,
+            "expTime": [0.005] * 3,
+            "zeroPoint": [20.0] * 3,
+            "skyBg": [1.0] * 3,
+            "seeing": [2.3] * 3,
         }
     )
 
     # Use the pre-downloaded passbands so we don't need to download them during the test.
     passbands = PassbandGroup.from_preset("LSST", table_dir=test_data_dir / "passbands", filters=["g"])
     surveys = [
-        SurveyInfo(obstable=lsst1, passbands=passbands, survey_name="LSST_1"),
-        SurveyInfo(obstable=lsst2, passbands=passbands, survey_name="LSST_2"),
+        SurveyInfo(obstable=lsst1, passbands=passbands, survey_name="LSST"),
+        SurveyInfo(obstable=lsst2, passbands=passbands, survey_name="LSST"),
     ]
 
     # Use an in-memory sncosmo source instead of downloading SALT2 data.
