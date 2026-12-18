@@ -3,6 +3,8 @@ light curves. This notebook requires the optional dashboard dependencies,
 which can be installed with:
 
     pip install 'lightcurvelynx[dashboard]'
+
+This feature is experimental and may change (or be removed) in future releases.
 """
 
 import warnings
@@ -349,6 +351,10 @@ def create_dashboard(results, *, model=None, survey_info=None):
 
     Plotly supports hovering, zooming, panning, and toggling filters from the
     legend. A checkbox switches the light curves between flux and AB magnitude.
+
+    Notes
+    -----
+    This feature is experimental and may change or be removed in future releases.
 
     Parameters
     ----------
