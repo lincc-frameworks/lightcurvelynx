@@ -179,7 +179,8 @@ def create_dashboard(results, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
     Select an object by its zero-based row position to see its metadata and
-    light curve. Plotly supports hovering, zooming, panning, and toggling
+    light curve. Saved parameters, if available, are shown in expandable
+    sections by node. Plotly supports hovering, zooming, panning, and toggling
     filters from the legend.
 
     Parameters
@@ -252,24 +253,35 @@ def create_dashboard(results, model=None, survey_info=None):
                 for column in results.columns
                 if column not in ("lightcurve", "spectra", "params")
             }
-            display(pd.Series(metadata))
+            display(pd.DataFrame(list(metadata.items()), columns=["Parameter", "Value"], dtype=object))
 
-            # If there is a params column and a model, create a GraphState from the saved parameters.
+            # Display saved parameters grouped by node, whether or not a model is provided.
             params = results["params"].iloc[position] if "params" in results.columns else None
-            graph_state = GraphState.from_dict(params) if params is not None and model is not None else None
+            graph_state = GraphState.from_dict(params) if params is not None else None
+            if graph_state is not None and graph_state.states:
+                children = []
+                for node_params in graph_state.states.values():
+                    node_output = widgets.Output()
+                    with node_output:
+                        display(
+                            pd.DataFrame(
+                                list(node_params.items()),
+                                columns=["Parameter", "Value"],
+                                dtype=object,
+                            )
+                        )
+                    children.append(node_output)
+
+                accordion = widgets.Accordion(children=children, selected_index=None)
+                for index, node_name in enumerate(graph_state.states):
+                    accordion.set_title(index, node_name)
+                display(accordion)
 
             # Try to retrieve the lightcurve for the current object. If it is missing or empty,
             # create an empty DataFrame for the plotting.
             lightcurve = results["lightcurve"].iloc[position]
             if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
                 lightcurve = pd.DataFrame(columns=["mjd", "flux", "fluxerr", "filter"])
-
-            # If there is a params column and a model, create a GraphState from the saved parameters.
-            graph_state = None
-            if model is not None and "params" in results.columns:
-                params = results["params"].iloc[position]
-                if params is not None:
-                    graph_state = GraphState.from_dict(params) if model is not None else None
 
             # Display the light curve subplot(s).
             display(

@@ -149,6 +149,8 @@ selection, install the optional dependencies with
 The selector uses zero-based row positions, not DataFrame index labels. The
 dashboard displays object metadata and plots one light curve at a time; rows
 without light-curve observations are identified in the output.
+When saved ``params`` are available, expandable sections show each node's
+parameters, even when no model is provided.
 When observations come from multiple surveys, they appear in vertically stacked
 panels with linked time axes and a separate filter legend for each survey.
 Colors follow the same per-survey filter mapping as ``plot_lightcurves()``.
