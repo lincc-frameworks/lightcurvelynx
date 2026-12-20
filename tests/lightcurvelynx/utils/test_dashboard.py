@@ -82,6 +82,7 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     monkeypatch.setattr(plotly.Figure, "show", show_sky)
     widget = dashboard.create_dashboard(results, model=model if with_model else None, survey_info=surveys)
     assert isinstance(widget, widgets.VBox)
+    assert widget.children[0].description == "Result (of 2):"
     left_children = widget.children[1].children[0].children
     assert isinstance(left_children[1], widgets.Output)
     assert left_children[2].description == "Show All Positions"

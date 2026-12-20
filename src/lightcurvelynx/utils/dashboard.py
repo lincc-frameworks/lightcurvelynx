@@ -352,11 +352,11 @@ def _display_parameters(graph_state, parameters_output, hide_internal):
 def create_dashboard(results, *, model=None, survey_info=None):
     """Create a notebook widget for exploring simulation results.
 
-    Select an object by its zero-based row position to see its metadata and
-    light curve(s) side by side. A sky map between the metadata and parameters
-    shows the selected position when right ascension and declination are
-    available. Saved parameters, if available, are shown in expandable sections
-    by node.
+    Enter an object's zero-based row position to see its metadata and light
+    curve(s) side by side. A sky map between the
+    metadata and parameters shows the selected position when right ascension and
+    declination are available. Saved parameters, if available, are shown in
+    expandable sections by node.
 
     Plotly supports hovering, zooming, panning, and toggling filters from the
     legend. A checkbox switches the light curves between flux and AB magnitude.
@@ -417,13 +417,15 @@ def create_dashboard(results, *, model=None, survey_info=None):
     plot_output = widgets.Output(layout=widgets.Layout(width="100%", min_width="0", overflow="auto"))
     position_output = widgets.Output()
 
-    # Add the control elements: a slider to select the object and a checkbox to hide internal nodes.
-    selector = widgets.IntSlider(
+    # Add controls to select the object and configure the display.
+    selector = widgets.BoundedIntText(
         value=0,
         min=0,
         max=num_results - 1,
-        description="Result:",
+        description=f"Result (0 - {num_results - 1}):",
         continuous_update=False,
+        style={"description_width": "initial"},
+        layout=widgets.Layout(width="280px"),
     )
     hide_internal = widgets.Checkbox(
         value=True,
@@ -482,7 +484,6 @@ def create_dashboard(results, *, model=None, survey_info=None):
             metadata_output.clear_output(wait=True)
 
             # Display basic metadata for the current object.
-            print(f"Object {position} (of {num_results})")
             metadata = {
                 column: results[column].iloc[position]
                 for column in results.columns

@@ -145,7 +145,7 @@ LightCurveLynx provides an **experimental** interactive notebook dashboard for e
 
     create_dashboard(results)
 
-The dashboard displays one object at a time (indexed by row number) with the corresponding light curves and metadata. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes. Use **Use Magnitudes** to switch from fluxes to AB magnitudes. Nonpositive fluxes are omitted in magnitude mode.
+The dashboard displays one object at a time with the corresponding light curves and metadata. Enter its zero-based row number in **Result** or use the up and down arrow keys to navigate between objects. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes. Use **Use Magnitudes** to switch from fluxes to AB magnitudes. Nonpositive fluxes are omitted in magnitude mode.
 
 When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
 
