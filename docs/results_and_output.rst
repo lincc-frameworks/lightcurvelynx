@@ -149,7 +149,7 @@ The dashboard displays one object at a time with the corresponding light curves 
 
 When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
 
-When both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map shows the selected object's position between the metadata and parameters. Check **Show All Positions** to include the other objects.
+When both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map shows the selected object's position between the metadata and parameters. Grid labels show right ascension and declination in degrees. Check **Show All Positions** to include the other objects.
 
 To overlay noise-free model curves, users can provide the original model and survey information. The dashboard reconstructs each selected object's state from its saved ``params`` and evaluates the model over the observed MJD range:
 

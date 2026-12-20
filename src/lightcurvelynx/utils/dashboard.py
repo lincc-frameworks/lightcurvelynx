@@ -1,7 +1,7 @@
-"""Notebook dashboard for interactively exploring a table of simulated
-light curves. This notebook requires the optional dashboard dependencies,
+"""Notebook dashboards for interactively exploring a table of simulated
+light curves. These widgets require the optional dashboard dependencies,
 which can be installed with:
-
+`
     pip install 'lightcurvelynx[dashboard]'
 
 This feature is experimental and may change (or be removed) in future releases.
@@ -54,8 +54,34 @@ def _sky_figure(results, position, *, show_all=False):
     longitude = np.full(ra.shape, np.nan)
     longitude[valid] = (ra[valid] + 180.0) % 360.0 - 180.0
 
-    # Plot the other valid objects first so the selected marker remains visible.
+    # Plotly's geographic grid does not provide tick labels, so we add them here.
     fig = go.Figure()
+    fig.add_trace(
+        go.Scattergeo(
+            lon=[-180, -90, 0, 90],
+            lat=[0, 0, 0, 0],
+            text=["180°", "270°", "RA 0°", "90°"],
+            mode="text",
+            textposition=["bottom right", "bottom center", "bottom center", "bottom center"],
+            textfont={"size": 9, "color": "black"},
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+    fig.add_trace(
+        go.Scattergeo(
+            lon=[0, 0, 0, 0],
+            lat=[-60, -30, 30, 60],
+            text=["−60°", "−30°", "Dec +30°", "+60°"],
+            mode="text",
+            textposition="middle right",
+            textfont={"size": 9, "color": "black"},
+            hoverinfo="skip",
+            showlegend=False,
+        )
+    )
+
+    # Plot the other (valid) objects first so the selected marker remains visible.
     if show_all:
         other_objects = valid.copy()
         other_objects[position] = False
@@ -89,8 +115,8 @@ def _sky_figure(results, position, *, show_all=False):
         )  # pragma: no cover
 
     fig.update_layout(
-        width=240,
-        height=130,
+        width=280,
+        height=160,
         showlegend=False,
         margin={"l": 10, "r": 10, "t": 5, "b": 5},
         hoverlabel=dict(bgcolor="white", font_color="black"),
@@ -100,8 +126,8 @@ def _sky_figure(results, position, *, show_all=False):
             "showland": False,
             "showocean": False,
             "showcountries": False,
-            "lonaxis": {"showgrid": True},
-            "lataxis": {"showgrid": True},
+            "lonaxis": {"showgrid": True, "dtick": 90},
+            "lataxis": {"showgrid": True, "dtick": 30},
         },
     )
     return fig
