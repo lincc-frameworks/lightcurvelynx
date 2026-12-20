@@ -234,10 +234,8 @@ def _lightcurve_figure(
                     valid = np.isfinite(flux) & (flux > 0)
                     model_values = np.full(flux.shape, np.nan)
                     model_values[valid] = flux2mag(flux[valid])
-                    model_hover = "Model magnitude: %{y} mag"
                 else:
                     model_values = flux
-                    model_hover = "Model flux: %{y} nJy"
 
                 fig.add_trace(
                     go.Scatter(
@@ -250,7 +248,7 @@ def _lightcurve_figure(
                         legendrank=1,  # Group together the model trace legend entries.
                         line={"color": color, "dash": "dash"},
                         opacity=0.6,
-                        hovertemplate=f"%{{fullData.name}}<br>MJD: %{{x}}<br>{model_hover}<extra></extra>",
+                        hoverinfo="skip",
                     ),
                     row=row,
                     col=1,
@@ -264,7 +262,7 @@ def _lightcurve_figure(
             else:
                 y_values = observations["flux"]
                 y_errors = observations["fluxerr"]
-                observation_hover = "Flux: %{y} nJy<br>Flux error: %{customdata[0]} nJy"
+                observation_hover = "Flux: %{y:.2f} nJy<br>Flux error: %{customdata[0]:.2f} nJy"
 
             fig.add_trace(
                 go.Scatter(
@@ -278,7 +276,9 @@ def _lightcurve_figure(
                     legendgroup=name,
                     legendrank=0,  # Group together the observation trace legend entries.
                     marker={"color": color},
-                    hovertemplate=f"%{{fullData.name}}<br>MJD: %{{x}}<br>{observation_hover}<extra></extra>",
+                    hovertemplate=(
+                        f"%{{fullData.name}}<br>MJD: %{{x:.0f}}<br>{observation_hover}<extra></extra>"
+                    ),
                 ),
                 row=row,
                 col=1,
