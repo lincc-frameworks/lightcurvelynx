@@ -80,7 +80,8 @@ in roughly alphabetical order by simulation package or simulation type).
     PZFlow Source Demo <notebooks/pre_executed/using_pzflow>
     Redback Models <notebooks/pre_executed/redback_example>
     Resampling LCLIB <notebooks/pre_executed/lclib_example>
-    Rubin DP2 (end to end example) <notebooks/pre_executed/rubin_dp2>    
+    Rubin DP2 (end to end example) <notebooks/pre_executed/rubin_dp2>
+    SED Template Model Demo <notebooks/sed_template_demo>
     SNANA Models <notebooks/pre_executed/snana_example>
     SNIa with Rubin Opsim <notebooks/pre_executed/plasticc_snia>
     Synphot-based Models <notebooks/pre_executed/synphot_example>

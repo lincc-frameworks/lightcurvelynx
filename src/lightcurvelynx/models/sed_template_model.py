@@ -344,6 +344,33 @@ class SEDTemplate:
 
         return unique_phases, unique_wavelengths, sed_matrix
 
+    def plot(self, *, t0=None):
+        """Plot the SED template as a surface over time and wavelength.
+
+        Parameters
+        ----------
+        t0 : float, optional
+            The reference time for the zero phase that is used to shift the
+            phases to MJD. If not provided, the plot will be in phase space.
+            Default: None (plot in phase space if not provided)
+        """
+        import matplotlib.pyplot as plt
+
+        times, wavelengths = np.meshgrid(self.times, self.wavelengths, indexing="ij")
+        fluxes = self.interp(self.times, self.wavelengths)
+        fig = plt.figure(figsize=(8, 6))
+        ax = fig.add_subplot(111, projection="3d")
+
+        if t0 is None:
+            ax.plot_surface(times, wavelengths, fluxes, cmap="viridis")
+            ax.set_xlabel("Phase (Days)")
+        else:
+            ax.plot_surface(times + t0, wavelengths, fluxes, cmap="viridis")
+            ax.set_xlabel("Time (MJD)")
+        ax.set_ylabel("Wavelength (Å)")
+        ax.set_zlabel("Flux (nJy)")
+        ax.set_title("SED Template")
+
 
 class SEDTemplateModel(SEDModel):
     """A model that generates either the SED or bandflux of a source based on
@@ -553,6 +580,23 @@ class SEDTemplateModel(SEDModel):
         """
         shifted_times = times - self.get_param(graph_state, "t0")
         return self.template.evaluate_sed(shifted_times, wavelengths)
+
+    def plot(self, *, graph_state=None):
+        """Plot the SED template as a 3D surface.
+
+        Parameters
+        ----------
+        graph_state : GraphState, optional
+            An object mapping graph parameters to their values. If None, the curve
+            is plotted in phase space.
+        """
+        if graph_state is None:
+            t0 = 0.0
+        elif graph_state.num_samples != 1:
+            raise ValueError("Graph state must have exactly one sample for plotting.")
+        else:
+            t0 = self.get_param(graph_state, "t0")
+        self.template.plot(t0=t0)
 
 
 class MultiSEDTemplateModel(SEDModel):
