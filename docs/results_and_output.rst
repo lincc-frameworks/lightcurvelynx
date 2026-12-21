@@ -141,21 +141,21 @@ LightCurveLynx provides an **experimental** interactive notebook dashboard for e
 
 .. code-block:: python
 
-    from lightcurvelynx.utils.dashboard import create_dashboard
+    from lightcurvelynx.utils.dashboard import results_explorer_dashboard
 
-    create_dashboard(results)
+    results_explorer_dashboard(results)
 
 The dashboard displays one object at a time with the corresponding light curves and metadata. Enter its zero-based row number in **Result** or use the up and down arrow keys to navigate between objects. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes. Use **Use Magnitudes** to switch from fluxes to AB magnitudes. Nonpositive fluxes are omitted in magnitude mode.
 
 When saved ``params`` are available in the results data frame, expandable sections show each node's parameters, even when no model is provided. Use **Hide Internal Nodes** to hide nodes whose names start with an underscore or contain a known internal math-node name.
 
-When both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map shows the selected object's position between the metadata and parameters. Grid labels show right ascension and declination in degrees. Check **Show All Results** to include the other objects.
+When both ``ra`` and ``dec`` are present in the top-level results data frame, a Mollweide sky map shows all valid object positions between the metadata and parameters, highlighting the selected object. Grid labels show right ascension and declination in degrees.
 
 To overlay noise-free model curves, users can provide the original model and survey information. The dashboard reconstructs each selected object's state from its saved ``params`` and evaluates the model over the observed MJD range:
 
 .. code-block:: python
 
-    create_dashboard(results, model=model, survey_info=survey_info)
+    results_explorer_dashboard(results, model=model, survey_info=survey_info)
 
 For multiple surveys, ``survey_info`` should be a list of SurveyInfo objects in the same order as the original surveys.
 
