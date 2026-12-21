@@ -99,17 +99,17 @@ class SEDTemplate:
         # Check that the data has enough elements to define a valid SED template.
         if len(self.phases) < 2:
             raise ValueError("Times array must have at least two elements.")
-        if not np.all(np.diff(self.phases) > 0):
-            raise ValueError("The times must be monotonically increasing.")
         if not all(np.isfinite(self.phases)):
             raise ValueError("Input times contain NaNs or infinite values.")
+        if not np.all(np.diff(self.phases) > 0):
+            raise ValueError("The times must be monotonically increasing.")
 
         if len(self.wavelengths) < 2:
             raise ValueError("You must provide at least two wavelengths.")
-        if not np.all(np.diff(self.wavelengths) > 0):
-            raise ValueError("Wavelengths must be monotonically increasing.")
         if not all(np.isfinite(self.wavelengths)):
             raise ValueError("Input wavelengths contain NaNs or infinite values.")
+        if not np.all(np.diff(self.wavelengths) > 0):
+            raise ValueError("Wavelengths must be monotonically increasing.")
 
         # Check the dimensions of the SED values match the phases and wavelengths.
         if sed_values.shape != (len(self.phases), len(self.wavelengths)):
