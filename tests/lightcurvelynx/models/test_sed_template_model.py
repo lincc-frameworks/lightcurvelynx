@@ -283,10 +283,10 @@ def test_sed_template_data_from_components() -> None:
             [20.0, 30.0],
         ]
     )
-    data_obj = SEDTemplate.from_components(
-        times,
-        wavelengths,
+    data_obj = SEDTemplate(
         fluxes,
+        times=times,
+        wavelengths=wavelengths,
         interpolation_type="linear",
         periodic=False,
     )
@@ -304,46 +304,43 @@ def test_sed_template_data_from_components() -> None:
 
     # We fail if the shapes of the input arrays are inconsistent.
     with pytest.raises(ValueError):
-        SEDTemplate.from_components(
-            np.array([1.0, 2.0]),
-            wavelengths,
+        SEDTemplate(
             fluxes,
+            times=np.array([1.0, 2.0]),
+            wavelengths=wavelengths,
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+    # We fail if the times or wavelengths are not sorted.
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            times=np.array([2.0, 1.0, 3.0]),
+            wavelengths=wavelengths,
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            times=times,
+            wavelengths=np.array([2000.0, 1000.0]),
             interpolation_type="linear",
             periodic=False,
         )
 
 
-def test_sed_template_data_from_components_with_unordered_axes() -> None:
-    """Unordered axes preserve the matching time, wavelength, and flux values."""
-    times = np.array([2.0, 1.0])
-    wavelengths = np.array([2000.0, 1000.0])
-    fluxes = np.array([[22.0, 21.0], [12.0, 11.0]])
-
-    data_obj = SEDTemplate.from_components(
-        times,
-        wavelengths,
-        fluxes,
-        interpolation_type="linear",
-        periodic=False,
-    )
-
-    np.testing.assert_array_equal(data_obj.times, [1.0, 2.0])
-    np.testing.assert_array_equal(data_obj.wavelengths, [1000.0, 2000.0])
-    np.testing.assert_allclose(
-        data_obj.evaluate_sed(np.array([1.0, 2.0]), np.array([1000.0, 2000.0])),
-        [[11.0, 12.0], [21.0, 22.0]],
-    )
-
-
-def test_sed_template_data_from_file(test_data_dir):
+def test_sed_template_data_from_three_column_file(test_data_dir):
     """Test that we can create a SEDTemplate from a file."""
     filename = test_data_dir / "truncated-salt2-h17" / "salt2_template_0.dat"
-    data = SEDTemplate.from_file(filename)
+    data = SEDTemplate.from_three_column_file(filename)
     assert len(data.times) == 26
     assert len(data.wavelengths) == 401
 
     with pytest.raises(FileNotFoundError):
-        SEDTemplate.from_file(test_data_dir / "nonexistent-file.dat")
+        SEDTemplate.from_three_column_file(test_data_dir / "nonexistent-file.dat")
 
 
 def test_create_sed_template_model() -> None:

@@ -44,7 +44,10 @@ class SEDTemplate:
     Parameters
     ----------
     grid_data : np.ndarray
-        A 2D array of shape (N x 3) containing phases, wavelengths, and fluxes.
+        The data for the template. This can either be a 2D "component" matrix of shape (N x 3)
+        containing columns for phases, wavelengths, and fluxes. Or, if wavelengths and time arrays
+        are provided separately, the data can be a 2D "value" matrix of shape (T x W) containing
+        the fluxes for each time and wavelength combination.
     sed_data_t0 : float, optional
         The reference epoch of the input SED template. This is the time stamp of the input
         array that will correspond to t0 in the model. Default is 0.0.
@@ -63,19 +66,33 @@ class SEDTemplate:
         self,
         grid_data,
         *,
+        wavelengths=None,
+        times=None,
         sed_data_t0=0.0,
         interpolation_type="linear",
         periodic=False,
         baseline=None,
         **kwargs,
     ):
-        # Extract the grid data from the input such that the phases and wavelengths are in sorted order.
-        grid_data = np.asarray(grid_data)
-        if grid_data.ndim != 2 or grid_data.shape[1] != 3:
-            raise ValueError(
-                f"grid_data must be a 2D array with shape (N x 3). Got {grid_data.shape} instead."
-            )
-        self.phases, self.wavelengths, sed_values = SEDTemplate._three_column_to_matrix(grid_data)
+        if wavelengths is None or times is None:
+            # Extract the grid data from the input such that the phases and wavelengths
+            # are in sorted order.
+            grid_data = np.asarray(grid_data)
+            if grid_data.ndim != 2 or grid_data.shape[1] != 3:
+                raise ValueError(
+                    "If wavelengths or times are not provided, grid_data must be a 2D array with "
+                    "shape (N x 3). Got {grid_data.shape} instead."
+                )
+            self.phases, self.wavelengths, sed_values = SEDTemplate._three_column_to_matrix(grid_data)
+        else:
+            self.phases = np.asarray(times)
+            self.wavelengths = np.asarray(wavelengths)
+            sed_values = np.asarray(grid_data)
+            if sed_values.shape != (len(self.phases), len(self.wavelengths)):
+                raise ValueError(
+                    f"grid_data shape {sed_values.shape} must match (len(times), len(wavelengths)) "
+                    f"= ({len(self.phases)}, {len(self.wavelengths)})."
+                )
 
         # Check that the data is not empty and sorted.
         if len(self.phases) == 0:
@@ -140,8 +157,9 @@ class SEDTemplate:
         return self.period is not None
 
     @classmethod
-    def from_file(cls, file_path, **kwargs):
-        """Create a SEDTemplate from a file containing three-column data.
+    def from_three_column_file(cls, file_path, **kwargs):
+        """Create a SEDTemplate from a file containing three-column data:
+        times, wavelengths, and fluxes.
 
         Parameters
         ----------
@@ -161,43 +179,6 @@ class SEDTemplate:
 
         data = np.loadtxt(file_path, comments="#")
         return cls(data, **kwargs)
-
-    @classmethod
-    def from_components(cls, times, wavelengths, sed_values, **kwargs):
-        """Create a SEDTemplate from separate time, wavelength, and SED value arrays. This is
-        a convenience method that packs the data into (and then later unpacks the data from) the
-        required three-column format.
-
-        Parameters
-        ----------
-        times : np.ndarray
-            A length T array of times.
-        wavelengths : np.ndarray
-            A length W array of wavelengths.
-        sed_values : np.ndarray
-            A 2D array of shape (T x W) containing the SED values.
-        **kwargs : dict
-            Additional keyword arguments to pass to the SEDTemplate constructor.
-        """
-        times = np.asarray(times)
-        wavelengths = np.asarray(wavelengths)
-        sed_values = np.asarray(sed_values)
-
-        if sed_values.shape != (len(times), len(wavelengths)):
-            raise ValueError(
-                f"sed_values shape {sed_values.shape} must match (len(times), len(wavelengths)) "
-                f"= ({len(times)}, {len(wavelengths)})."
-            )
-
-        # Pack the data into three-column format. This effectively mirrors a double loop that
-        # builds flattened arrays by iterating over all times and for each time, iterates
-        # over all wavelengths.
-        grid_data = np.zeros((len(times) * len(wavelengths), 3))
-        grid_data[:, 0] = np.repeat(times, len(wavelengths))
-        grid_data[:, 1] = np.tile(wavelengths, len(times))
-        grid_data[:, 2] = sed_values.ravel()
-
-        return cls(grid_data, **kwargs)
 
     def evaluate_sed(self, times, wavelengths):
         """Evaluate the SED at the given times and wavelengths.
@@ -395,7 +376,7 @@ class SEDTemplateModel(SEDModel):
         SEDTemplateModel
             The created SEDTemplateModel instance.
         """
-        template = SEDTemplate.from_file(file_path, **kwargs)
+        template = SEDTemplate.from_three_column_file(file_path, **kwargs)
         return cls(template, **kwargs)
 
     @property
