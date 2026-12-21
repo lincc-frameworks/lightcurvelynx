@@ -303,6 +303,18 @@ def test_sed_template_data_from_components() -> None:
     )
     assert np.allclose(sed_values, expected_values)
 
+    # We can construct a SEDTemplate object using the from_components method,
+    # but will get a deprecation warning.
+    with pytest.warns(DeprecationWarning):
+        data_obj_from_components = SEDTemplate.from_components(
+            times=phases,
+            wavelengths=wavelengths,
+            sed_values=fluxes,
+            interpolation_type="linear",
+            periodic=False,
+        )
+    assert np.allclose(data_obj_from_components.evaluate_sed(eval_times, eval_waves), expected_values)
+
     # We fail if the shapes of the input arrays are inconsistent.
     with pytest.raises(ValueError):
         SEDTemplate(

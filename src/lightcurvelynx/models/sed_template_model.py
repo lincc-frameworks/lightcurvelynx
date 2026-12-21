@@ -198,6 +198,43 @@ class SEDTemplate:
         data = np.loadtxt(file_path, comments="#")
         return cls(data, **kwargs)
 
+    @classmethod
+    def from_components(cls, times, wavelengths, sed_values, **kwargs):
+        """Create a SEDTemplate from separate time, wavelength, and SED value arrays. This is
+        a convenience method that packs the data into (and then later unpacks the data from) the
+        required three-column format.
+
+        Notes
+        -----
+        This function is deprecated and will be removed in a future version. Users can now
+        directly use the SEDTemplate constructor with the appropriate arguments.
+
+        Parameters
+        ----------
+        times : np.ndarray
+            A length T array of times.
+        wavelengths : np.ndarray
+            A length W array of wavelengths.
+        sed_values : np.ndarray
+            A 2D array of shape (T x W) containing the SED values.
+        **kwargs : dict
+            Additional keyword arguments to pass to the SEDTemplate constructor.
+        """
+        warnings.warn(
+            (
+                "from_components is deprecated and will be removed in a future version. "
+                "Please use the SEDTemplate constructor directly with the appropriate arguments."
+            ),
+            DeprecationWarning,
+        )
+
+        return cls(
+            sed_values,
+            phases=times,
+            wavelengths=wavelengths,
+            **kwargs,
+        )
+
     def evaluate_sed(self, times, wavelengths):
         """Evaluate the SED at the given times and wavelengths.
 
