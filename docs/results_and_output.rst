@@ -136,7 +136,9 @@ The function also provides the ability to plot the underlying (noise-free) light
 Interactive Notebook Dashboard
 -------------------------------------------------------------------------------
 
-LightCurveLynx provides an **experimental** interactive notebook dashboard for exploring simulation results. It uses Plotly to hover, zoom, and filter selection. To use it, install the optional dependencies with
+LightCurveLynx provides a few **experimental** interactive dashboard for exploring simulation results. It uses Plotly to hover, zoom, and filter selection. T
+
+To use any of these dashboards, install the optional dependencies with
 ``pip install 'lightcurvelynx[dashboard]'`` and display the dashboard:
 
 .. code-block:: python
@@ -144,6 +146,10 @@ LightCurveLynx provides an **experimental** interactive notebook dashboard for e
     from lightcurvelynx.utils.dashboard import results_explorer_dashboard
 
     results_explorer_dashboard(results)
+
+For a self-contained example of multiple dashboard types, see the :doc:`interactive dashboard notebook <notebooks/interactive_dashboard>`.
+
+**Results Explorer Dashboard**:
 
 The dashboard displays one object at a time with the corresponding light curves and metadata. Enter its zero-based row number in **Result** or use the up and down arrow keys to navigate between objects. When observations come from multiple surveys, their light curves appear in vertically stacked panels with linked time axes. Use **Use Magnitudes** to switch from fluxes to AB magnitudes. Nonpositive fluxes are omitted in magnitude mode.
 
@@ -159,9 +165,13 @@ To overlay noise-free model curves, users can provide the original model and sur
 
 For multiple surveys, ``survey_info`` should be a list of SurveyInfo objects in the same order as the original surveys.
 
-For a self-contained example, see the :doc:`interactive dashboard notebook <notebooks/interactive_dashboard>`.
+**Parameter Explorer Dashboard**:
 
-**Warning:** This feature is experimental and may change or be removed in future releases.
+To explore saved parameters across results, use ``parameter_explorer_dashboard(results)`` from the same module. Select a node and parameter for a one-dimensional histogram. Select a second node and parameter to switch to a two-dimensional histogram, or select **None** to return to one dimension. Histograms require scalar values for each result.
+
+**Spatial Explorer Dashboard**:
+
+The spatial explorer dashboard allows users to visualize the spatial distribution of objects in the results. It requires both ``ra`` and ``dec`` columns in the top-level results data frame. Use ``spatial_explorer_dashboard(results)`` from the same module to display the dashboard. The selected object is highlighted on the sky map, and users can navigate between objects using the **Result** input or the arrow keys.
 
 
 Saving Results

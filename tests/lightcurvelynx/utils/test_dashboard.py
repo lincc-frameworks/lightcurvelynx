@@ -171,3 +171,128 @@ def test_spatial_dashboard_basic(monkeypatch):
     metadata, sky = displayed[-2:]
     assert metadata.set_index("Attribute").loc["ra", "Value"] == ra[1]
     assert list(sky.data[-1].customdata[0]) == [ra[1], 1]
+
+
+def test_parameter_dashboard(monkeypatch, capsys):
+    """Keep node choices stable while updating parameters and histograms."""
+    plotly = pytest.importorskip("plotly.graph_objects")
+    displayed = []
+    cleared = []
+    clear_output = widgets.Output.clear_output
+
+    def track_clear(output, *args, **kwargs):
+        cleared.append(output)
+        clear_output(output, *args, **kwargs)
+
+    monkeypatch.setattr(dashboard, "display", displayed.append)
+    monkeypatch.setattr(widgets.Output, "clear_output", track_clear)
+    results = pd.DataFrame(
+        {
+            "params": [
+                {
+                    "source.x": x,
+                    "source.y": y,
+                    "source.vector": [x, y],
+                    "_private.value": x,
+                    "myNumpyRandomFunc.value": y,
+                }
+                for x, y in [(1.0, 3.0), (2.0, 4.0)]
+            ]
+        }
+    )
+
+    widget = dashboard.parameter_explorer_dashboard(results)
+    instructions, columns, output = widget.children
+    assert isinstance(instructions, widgets.HTML)
+    assert "Select a node and parameter" in instructions.value
+    first, second = columns.children
+    _, node1, param1 = first.children
+    _, node2, param2 = second.children
+    assert isinstance(columns, widgets.HBox)
+    assert isinstance(output, widgets.Output)
+    options1, options2 = node1.options, node2.options
+    assert {value for _, value in options1} == {"source", "_private", "myNumpyRandomFunc"}
+    assert node2.value is None
+    assert options2 == (("None", None),) + options1
+    assert not node2.disabled and param2.disabled
+    node1.value = "source"
+    assert param1.value == "x"
+
+    fig = displayed[-1]
+    assert isinstance(fig.data[0], plotly.Histogram)
+    assert list(fig.data[0].x) == [1.0, 2.0]
+    assert fig.layout.xaxis.title.text == "source.x"
+
+    before = len(displayed)
+    node2.value = "source"
+    assert len(displayed) == before + 1
+    assert isinstance(displayed[-1].data[0], plotly.Histogram2d)
+    assert not param2.disabled
+    param2.value = "y"
+    fig = displayed[-1]
+    assert isinstance(fig.data[0], plotly.Histogram2d)
+    assert list(fig.data[0].x) == [1.0, 2.0]
+    assert list(fig.data[0].y) == [3.0, 4.0]
+    assert fig.layout.yaxis.title.text == "source.y"
+
+    param1.value = "y"
+    assert list(displayed[-1].data[0].x) == [3.0, 4.0]
+    param1.value = "x"
+
+    before = len(displayed)
+    param2.value = "vector"
+    assert len(displayed) == before
+    assert "Cannot plot source.vector" in capsys.readouterr().out
+    param2.value = "y"
+
+    node2.value = "_private"
+    assert param2.value == "value"
+    assert list(displayed[-1].data[0].y) == [1.0, 2.0]
+    node2.value = "source"
+    assert node2.value == "source"
+    assert param2.value == "x"
+    assert node1.options == options1 and node2.options == options2
+
+    cleared.clear()
+    before = len(displayed)
+    node2.value = None
+    assert param2.disabled
+    assert output in cleared
+    assert len(displayed) == before + 1
+    assert isinstance(displayed[-1].data[0], plotly.Histogram)
+    param1.value = "vector"
+    assert "histogram values must be scalar per result" in capsys.readouterr().out
+
+
+def test_parameter_dashboard_single_and_missing(monkeypatch):
+    """Handle a single sample and missing parameter data."""
+    plotly = pytest.importorskip("plotly.graph_objects")
+    displayed = []
+    monkeypatch.setattr(dashboard, "display", displayed.append)
+    widget = dashboard.parameter_explorer_dashboard(pd.DataFrame({"params": [{"source.x": 2.0}]}))
+    assert isinstance(widget, widgets.VBox)
+    assert isinstance(displayed[-1].data[0], plotly.Histogram)
+    assert list(displayed[-1].data[0].x) == [2.0]
+
+    with pytest.raises(ValueError, match="params column"):
+        dashboard.parameter_explorer_dashboard(pd.DataFrame())
+    with pytest.raises(ValueError, match="params column"):
+        dashboard.parameter_explorer_dashboard(pd.DataFrame({"params": []}))
+
+
+def test_parameter_dashboard_arrow_and_hidden_nodes(monkeypatch):
+    """Read saved Arrow parameters and allow internal nodes to be selected."""
+    pa = pytest.importorskip("pyarrow")
+    pytest.importorskip("plotly.graph_objects")
+    displayed = []
+    monkeypatch.setattr(dashboard, "display", displayed.append)
+    dtype = pd.ArrowDtype(pa.struct([pa.field("_private.value", pa.float64())]))
+    results = pd.DataFrame(
+        {"params": pd.Series([{"_private.value": 1.0}, {"_private.value": 2.0}], dtype=dtype)}
+    )
+
+    widget = dashboard.parameter_explorer_dashboard(results)
+    _, columns, _ = widget.children
+    first = columns.children[0]
+    assert first.children[1].value == "_private"
+    assert list(displayed[-1].data[0].x) == [1.0, 2.0]

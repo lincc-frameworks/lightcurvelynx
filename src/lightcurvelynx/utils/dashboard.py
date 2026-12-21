@@ -411,6 +411,10 @@ def _lightcurve_figure(
     return fig
 
 
+def _is_internal_node(node_name):
+    return node_name.startswith("_") or any(name in node_name for name in _INTERNAL_MATH_NODES)
+
+
 def _display_parameters(graph_state, parameters_output, hide_internal):
     """Display parameter value tables grouped by node in the given output widget.
 
@@ -435,9 +439,7 @@ def _display_parameters(graph_state, parameters_output, hide_internal):
         children = []
         node_names = []
         for node_name, node_params in graph_state.states.items():
-            if hide_internal and (
-                node_name.startswith("_") or any(name in node_name for name in _INTERNAL_MATH_NODES)
-            ):
+            if hide_internal and _is_internal_node(node_name):
                 continue
 
             node_output = widgets.Output()
@@ -713,3 +715,178 @@ def spatial_explorer_dashboard(results):
         layout=widgets.Layout(width="70%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])
+
+
+def parameter_explorer_dashboard(results):
+    """Create a notebook widget for histograms of sampled parameter values.
+
+    Choose a node and parameter for each axis. The plot shows a one-dimensional
+    histogram unless a second node is selected, in which case it shows a
+    two-dimensional histogram. Parameters must have one scalar value per result.
+
+    Notes
+    -----
+    This feature is experimental and may change or be removed in future releases.
+
+    Parameters
+    ----------
+    results : nested_pandas.NestedFrame
+        Nonempty simulation results containing a ``params`` column.
+
+    Returns
+    -------
+    ipywidgets.VBox
+        Display the returned widget in a live Jupyter notebook.
+
+    Raises
+    ------
+    ValueError
+        If the results are empty or do not contain a params column.
+    ImportError
+        If the optional notebook dashboard dependencies are not installed.
+    """
+    try:
+        import ipywidgets as widgets
+        import plotly.graph_objects as go
+    except ModuleNotFoundError as exc:
+        if exc.name != "ipywidgets" and exc.name != "plotly":
+            raise  # pragma: no cover
+        raise ImportError(
+            "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
+        ) from exc  # pragma: no cover
+
+    # Extract the graph state from the results.
+    if "params" not in results or results["params"].empty:
+        raise ValueError("The results do not contain a params column.")
+    graph_state = GraphState.from_list(results["params"])
+
+    # Create the UI controls for selecting nodes and parameters for the histogram axes.
+    # Node 0 (x-axis) can be any node. Node 1 (y-axis) can be any node or None.
+    instructions = widgets.HTML(
+        "<b>Instructions:</b> Select a node and parameter to view its histogram. "
+        "Select a second node and parameter for a 2D histogram; choose '-None-' "
+        "to return to 1D. "
+    )
+    column_labels = [
+        widgets.HTML(value="<b>x-axis selection</b>"),
+        widgets.HTML(value="<b>y-axis selection</b>"),
+    ]
+    nodes = [widgets.Dropdown(description="Node:") for _ in (1, 2)]
+    all_nodes = list(graph_state.states.keys())
+    if "-None-" in all_nodes:
+        raise KeyError("The node name '-None-' is reserved and cannot be used.")
+    nodes[0].options = all_nodes
+    nodes[1].options = ["-None-"] + all_nodes
+    parameters = [widgets.Dropdown(description="Parameter:") for _ in (1, 2)]
+
+    # Pre-build a dictionary of all parameters for each node to populate the
+    # parameter dropdowns efficiently.
+    all_params = {node: [param for param in graph_state.states[node]] for node in all_nodes}
+    all_params["-None-"] = []
+
+    plot_output = widgets.Output()
+
+    # Use a flag to indicate that the selectors are being updated programmatically
+    # to avoid triggering multiple redraws.
+    updating = False
+
+    def _scalar_values(node, param):
+        """Extract scalar values for a given node and parameter while performing
+        basic validation. This is needed because the nodes can store a variety
+        of values.
+        """
+        sampled = graph_state.states[node][param]
+        sampled = [sampled] if graph_state.num_samples == 1 else sampled
+        if len(sampled) != graph_state.num_samples or not all(
+            pd.api.types.is_scalar(value) for value in sampled
+        ):
+            return None
+        return [None if value is pd.NA else value for value in sampled]
+
+    def show_histogram():
+        with plot_output:
+            plot_output.clear_output(wait=True)
+            node, param = nodes[0].value, parameters[0].value
+            if node is None or param is None:
+                print("No parameters available for the first node.")
+                return
+
+            x_values = _scalar_values(node, param)
+            if x_values is None:
+                print(f"Cannot plot {node}.{param}: histogram values must be scalar per result.")
+                return
+            x_label = f"{node}.{param}"
+
+            node, param = nodes[1].value, parameters[1].value
+            if node is None or node == "-None-" or param is None:
+                # Do a 1D histogram if the second node is not selected.
+                fig = go.Figure(go.Histogram(x=x_values))
+                fig.update_layout(xaxis_title=x_label, yaxis_title="Count")
+            else:
+                # Extract the y-values for the second node and parameter and plot the 2D histogram.
+                y_values = _scalar_values(node, param)
+                if y_values is None:
+                    print(f"Cannot plot {node}.{param}: histogram values must be scalar per result.")
+                    return
+                fig = go.Figure(go.Histogram2d(x=x_values, y=y_values, colorbar={"title": "Count"}))
+                fig.update_layout(xaxis_title=x_label, yaxis_title=f"{node}.{param}")
+            display(fig)
+
+    def update_selectors(_change=None):
+        """Update parameter options after a node selection changes."""
+        nonlocal all_params
+        nonlocal updating
+        if updating:
+            return
+
+        updating = True
+        try:
+            for node_selector, param_selector in zip(nodes, parameters, strict=True):
+                node = node_selector.value
+                previous_param = param_selector.value
+
+                param_options = all_params.get(node, [])
+                param_selector.options = param_options
+                if previous_param in param_options:
+                    # Keep the previously selected parameter if it is still available.
+                    param_selector.value = previous_param
+                elif param_options:
+                    # Select the first available parameter from the new list.
+                    param_selector.value = next(
+                        (param for param in param_options if _scalar_values(node, param) is not None),
+                        param_options[0],
+                    )
+
+            # Disable the second parameter selector if the second node is not selected.
+            parameters[1].disabled = nodes[1].value is None or nodes[1].value == "-None-"
+        finally:
+            updating = False
+        show_histogram()
+
+    def update_plot(_change):
+        if not updating:
+            show_histogram()
+
+    # Handle changes to the node and parameter selectors.
+    for node_select in nodes:
+        node_select.observe(update_selectors, names="value")
+    for param_select in parameters:
+        param_select.observe(update_plot, names="value")
+    update_selectors()
+
+    # Set up the instructions, axis selectors, and plot.
+    return widgets.VBox(
+        [
+            instructions,
+            widgets.HBox(
+                [
+                    widgets.VBox(
+                        [column_labels[i], nodes[i], parameters[i]],
+                        layout=widgets.Layout(width="50%", min_width="0"),
+                    )
+                    for i in range(2)
+                ]
+            ),
+            plot_output,
+        ]
+    )
