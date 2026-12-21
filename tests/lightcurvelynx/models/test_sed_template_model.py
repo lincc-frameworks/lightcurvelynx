@@ -275,7 +275,7 @@ def test_linear_sed_template_data_periodic() -> None:
 
 def test_sed_template_data_from_components() -> None:
     """Test that we can create a SEDTemplate object from separate time, wavelength, and flux arrays."""
-    phases = np.array([1.0, 2.0, 3.0])
+    times = np.array([1.0, 2.0, 3.0])
     wavelengths = np.array([1000.0, 2000.0])
     fluxes = np.array(
         [
@@ -286,7 +286,7 @@ def test_sed_template_data_from_components() -> None:
     )
     data_obj = SEDTemplate(
         fluxes,
-        phases=phases,
+        times=times,
         wavelengths=wavelengths,
         interpolation_type="linear",
         periodic=False,
@@ -307,7 +307,7 @@ def test_sed_template_data_from_components() -> None:
     # but will get a deprecation warning.
     with pytest.warns(DeprecationWarning):
         data_obj_from_components = SEDTemplate.from_components(
-            times=phases,
+            times=times,
             wavelengths=wavelengths,
             sed_values=fluxes,
             interpolation_type="linear",
@@ -319,7 +319,7 @@ def test_sed_template_data_from_components() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=np.array([1.0, 2.0]),
+            times=np.array([1.0, 2.0]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -329,7 +329,7 @@ def test_sed_template_data_from_components() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=phases,
+            times=times,
             interpolation_type="linear",
             periodic=False,
         )
@@ -345,7 +345,7 @@ def test_sed_template_data_from_components() -> None:
 
 def test_sed_template_data_from_components_fail() -> None:
     """Test failure cases when creating from components."""
-    phases = np.array([1.0, 2.0, 3.0])
+    times = np.array([1.0, 2.0, 3.0])
     wavelengths = np.array([1000.0, 2000.0])
     fluxes = np.array(
         [
@@ -359,7 +359,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=np.array([2.0, 1.0, 3.0]),
+            times=np.array([2.0, 1.0, 3.0]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -367,7 +367,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=phases,
+            times=times,
             wavelengths=np.array([2000.0, 1000.0]),
             interpolation_type="linear",
             periodic=False,
@@ -377,7 +377,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=np.array([1.0, 1.0, 3.0]),
+            times=np.array([1.0, 1.0, 3.0]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -385,7 +385,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=phases,
+            times=times,
             wavelengths=np.array([1000.0, 1000.0]),
             interpolation_type="linear",
             periodic=False,
@@ -395,7 +395,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=np.array([1.0, 2.0, np.nan]),
+            times=np.array([1.0, 2.0, np.nan]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -403,7 +403,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            phases=phases,
+            times=times,
             wavelengths=np.array([1000.0, np.nan]),
             interpolation_type="linear",
             periodic=False,
@@ -417,7 +417,7 @@ def test_sed_template_data_from_components_fail() -> None:
                     [20.0, 30.0],
                 ]
             ),
-            phases=phases,
+            times=times,
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -516,7 +516,7 @@ def test_create_sed_template_model() -> None:
 
 def test_create_sed_template_model_from_grid() -> None:
     """Test that we can create an SEDTemplateModel object from grid data."""
-    phases = np.array([0.0, 1.0, 2.0, 3.0])
+    times = np.array([0.0, 1.0, 2.0, 3.0])
     wavelengths = np.array([1000.0, 2000.0, 3000.0])
     sed_values = np.array(
         [
@@ -528,7 +528,7 @@ def test_create_sed_template_model_from_grid() -> None:
     )
     model = SEDTemplateModel(
         sed_values,
-        phases=phases,
+        times=times,
         wavelengths=wavelengths,
         sed_data_t0=0.0,
         interpolation_type="linear",
