@@ -40,6 +40,7 @@ features and models of the LightCurveLynx package.
     Sampling with ModelDAGs <notebooks/pre_executed/modeldag_sampling>
     Detector Footprints <notebooks/detector_footprint>
     Parallel Runs <notebooks/parallel_runs>
+    Interactive Dashboard <notebooks/interactive_dashboard>
     Setting Saturation Limits <notebooks/saturation>
     Using Learned PZFlow Noise Models <notebooks/pre_executed/pzflow_noise_models>
     Data-Driven Noise from Rubin DP1 <notebooks/pre_executed/data_driven_noise_dp1>

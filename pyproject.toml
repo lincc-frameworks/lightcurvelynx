@@ -41,12 +41,17 @@ dependencies = [
 
 # On a mac, install optional dependencies with `pip install '.[dev]'` (include the single quotes)
 [project.optional-dependencies]
+dashboard = [
+    "ipywidgets",
+    "plotly>=5.15",
+]
 dev = [
     "asv==0.6.6", # Used to compute performance benchmarks
     "bilby",  # Used for Bayesian inference
     "dust_extinction",
     "extinction>=0.4.7",
     "fsspec[http]",  # Read OpSim file from the web with utils/make_opsim_shorten.py
+    "ipywidgets",  # Notebook dashboard controls
     "jupyter", # Clears output from Jupyter notebooks
     "jax",
     "lsdb>=0.10.2",
@@ -55,6 +60,7 @@ dev = [
     "networkx",  # Used for graph visualization
     "onnx",  # Used to build test models for the uncle-val noise model
     "onnxruntime",  # Used by the uncle-val noise model
+    "plotly>=5.15",  # Interactive notebook dashboard plots
     "pre-commit", # Used to run checks before finalizing a git commit
     "pytest",
     "pytest-cov", # Used to report total code coverage
@@ -70,11 +76,13 @@ all = [
     "bilby",  # Used for Bayesian inference
     "dust_extinction",
     "extinction>=0.4.7",  # Needed by sncosmo
+    "ipywidgets",
     "jax",
     "lsdb>=0.10.2",  # Used to read and write LSDB catalogs
     "mosfit>=2.1",  # Used for physical models of transients
     "networkx",  # Used for graph visualization
     "onnxruntime",  # Used by the uncle-val noise model
+    "plotly>=5.15",
     "pzflow>=4.0",
     "synphot",  # used for SED modeling tests
     "VBMicrolensing",  # used for microlensing tests
