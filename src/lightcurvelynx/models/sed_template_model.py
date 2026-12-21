@@ -310,9 +310,10 @@ class SEDTemplate:
         wavelengths = data[:, 1]
         fluxes = data[:, 2]
 
-        # Create an empty T x W matrix for the SED values.
-        unique_wavelengths = np.sort(np.unique(wavelengths))
-        unique_phases = np.sort(np.unique(phases))
+        # Find the (sorted) unique phases and wavelengths (unique sorts by default) and
+        # create an empty T x W matrix for the SED values.
+        unique_wavelengths = np.unique(wavelengths)
+        unique_phases = np.unique(phases)
         sed_matrix = np.zeros((len(unique_phases), len(unique_wavelengths)))
 
         # For each phase and wavelength find the matrix index where it should go,
