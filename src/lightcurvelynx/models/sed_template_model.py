@@ -45,8 +45,8 @@ class SEDTemplate:
     ----------
     grid_data : np.ndarray
         The data for the template. This can either be a 2D "component" matrix of shape (N x 3)
-        containing columns for phases, wavelengths, and fluxes. Or, if wavelengths and time arrays
-        are provided separately, the data can be a 2D "value" matrix of shape (T x W) containing
+        containing columns for phases, wavelengths, and fluxes. Or, if the phases and wavelength
+        arrays are provided, the data can be a 2D "value" matrix of shape (T x W) containing
         the fluxes for each time and wavelength combination.
     wavelengths : np.ndarray, optional
         A length W array of the wavelengths for the SED. Required if grid_data is a 2D "value" matrix.
@@ -82,8 +82,8 @@ class SEDTemplate:
         if (wavelengths is None) != (phases is None):
             raise ValueError("wavelengths and phases must either both be provided or both be None.")
         if wavelengths is None or phases is None:
-            # Extract the grid data from the input such that the phases and wavelengths
-            # are in sorted order.
+            # Extract the grid data from the three-column input (phase, wavelength, flux) such that
+            # the phases and wavelengths are in sorted order.
             grid_data = np.asarray(grid_data)
             if grid_data.ndim != 2 or grid_data.shape[1] != 3:
                 raise ValueError(
@@ -95,22 +95,21 @@ class SEDTemplate:
             self.phases = np.asarray(phases)
             self.wavelengths = np.asarray(wavelengths)
             sed_values = np.asarray(grid_data)
-            if sed_values.shape != (len(self.phases), len(self.wavelengths)):
-                raise ValueError(
-                    f"grid_data shape {sed_values.shape} must match (len(phases), len(wavelengths)) "
-                    f"= ({len(self.phases)}, {len(self.wavelengths)})."
-                )
 
-        # Check that the data is not empty and sorted.
-        if len(self.phases) == 0:
-            raise ValueError("Phases array is empty.")  # pragma: no cover
+        # Check that the data has enough elements to define a valid SED template.
+        if len(self.phases) < 2:
+            raise ValueError("Phases array must have at least two elements.")
         if not np.all(np.diff(self.phases) > 0):
             raise ValueError("The phases must be monotonically increasing.")
+        if not all(np.isfinite(self.phases)):
+            raise ValueError("Input phases contain NaNs or infinite values.")
 
-        if len(self.wavelengths) == 0:
-            raise ValueError("You must provide a non-empty wavelengths array.")
+        if len(self.wavelengths) < 2:
+            raise ValueError("You must provide at least two wavelengths.")
         if not np.all(np.diff(self.wavelengths) > 0):
             raise ValueError("Wavelengths must be monotonically increasing.")
+        if not all(np.isfinite(self.wavelengths)):
+            raise ValueError("Input wavelengths contain NaNs or infinite values.")
 
         # Check the dimensions of the SED values match the phases and wavelengths.
         if sed_values.shape != (len(self.phases), len(self.wavelengths)):
@@ -118,6 +117,8 @@ class SEDTemplate:
                 f"grid_data shape {sed_values.shape} must match (len(phases), len(wavelengths)) "
                 f"= ({len(self.phases)}, {len(self.wavelengths)})."
             )
+        if not np.all(np.isfinite(sed_values)):
+            raise ValueError("Input SED values contain NaNs or infinite values.")
 
         # Apply the sed_data_t0 offset to the phases to get the times.
         self.times = self.phases - sed_data_t0

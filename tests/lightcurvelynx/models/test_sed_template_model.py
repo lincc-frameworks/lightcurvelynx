@@ -352,7 +352,6 @@ def test_sed_template_data_from_components_fail() -> None:
             interpolation_type="linear",
             periodic=False,
         )
-
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
@@ -371,12 +370,43 @@ def test_sed_template_data_from_components_fail() -> None:
             interpolation_type="linear",
             periodic=False,
         )
-
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
             phases=phases,
             wavelengths=np.array([1000.0, 1000.0]),
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+    # We fail if any of the three inputs contain NaNs.
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            phases=np.array([1.0, 2.0, np.nan]),
+            wavelengths=wavelengths,
+            interpolation_type="linear",
+            periodic=False,
+        )
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            phases=phases,
+            wavelengths=np.array([1000.0, np.nan]),
+            interpolation_type="linear",
+            periodic=False,
+        )
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            np.array(
+                [
+                    [10.0, 20.0],
+                    [15.0, np.nan],
+                    [20.0, 30.0],
+                ]
+            ),
+            phases=phases,
+            wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
         )
