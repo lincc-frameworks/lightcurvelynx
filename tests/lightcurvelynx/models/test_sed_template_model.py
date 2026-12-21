@@ -1,3 +1,7 @@
+import matplotlib
+
+matplotlib.use("Agg")  # Suppress the plots
+
 import numpy as np
 import pytest
 from citation_compass import find_in_citations
@@ -459,6 +463,40 @@ def test_sed_model_data_from_file(test_data_dir):
     # We fail if we don't have t0.
     with pytest.raises(ValueError):
         _ = SEDTemplateModel.from_file(filename)
+
+
+def test_basic_sed_template_plotting() -> None:
+    """Test very basic plotting functionality of SEDTemplate and SEDTemplateModel."""
+    data = np.array(
+        [
+            [1.0, 1000.0, 10.0],
+            [1.0, 2000.0, 20.0],
+            [1.0, 3000.0, 30.0],
+            [2.0, 1000.0, 40.0],
+            [2.0, 2000.0, 50.0],
+            [2.0, 3000.0, 60.0],
+        ]
+    )
+    template = SEDTemplate(data, sed_data_t0=1.0)
+
+    # Plot with and without t0 specified.
+    template.plot()
+    template.plot(t0=1.0)
+
+    # Create a SEDTemplateModel from the template and plot it with and without
+    # the GraphState specified.
+    model = SEDTemplateModel(template, t0=1.0)
+    model.plot()
+    model.plot(graph_state=model.sample_parameters())
+
+    # We raise an error if we try to plot a SEDTemplateModel with multiple samples
+    #  in the graph state.
+    multi_sample_state = model.sample_parameters(num_samples=2)
+    with pytest.raises(ValueError):
+        model.plot(graph_state=multi_sample_state)
+
+    # Close all the open figures.
+    matplotlib.pyplot.close("all")
 
 
 def test_create_multi_sed_template_model() -> None:
