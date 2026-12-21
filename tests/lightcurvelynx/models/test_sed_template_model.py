@@ -21,7 +21,8 @@ def test_three_column_to_matrix_handles_unordered_data_and_gaps() -> None:
         ]
     )
 
-    phases, wavelengths, sed_matrix = SEDTemplate._three_column_to_matrix(data)
+    with pytest.warns(UserWarning):
+        phases, wavelengths, sed_matrix = SEDTemplate._three_column_to_matrix(data)
 
     np.testing.assert_array_equal(phases, [1.0, 2.0])
     np.testing.assert_array_equal(wavelengths, [1000.0, 2000.0])
@@ -274,7 +275,7 @@ def test_linear_sed_template_data_periodic() -> None:
 
 def test_sed_template_data_from_components() -> None:
     """Test that we can create a SEDTemplate object from separate time, wavelength, and flux arrays."""
-    times = np.array([1.0, 2.0, 3.0])
+    phases = np.array([1.0, 2.0, 3.0])
     wavelengths = np.array([1000.0, 2000.0])
     fluxes = np.array(
         [
@@ -285,7 +286,7 @@ def test_sed_template_data_from_components() -> None:
     )
     data_obj = SEDTemplate(
         fluxes,
-        times=times,
+        phases=phases,
         wavelengths=wavelengths,
         interpolation_type="linear",
         periodic=False,
@@ -306,7 +307,7 @@ def test_sed_template_data_from_components() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            times=np.array([1.0, 2.0]),
+            phases=np.array([1.0, 2.0]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -316,7 +317,7 @@ def test_sed_template_data_from_components() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            times=times,
+            phases=phases,
             interpolation_type="linear",
             periodic=False,
         )
@@ -332,7 +333,7 @@ def test_sed_template_data_from_components() -> None:
 
 def test_sed_template_data_from_components_fail() -> None:
     """Test failure cases when creating from components."""
-    times = np.array([1.0, 2.0, 3.0])
+    phases = np.array([1.0, 2.0, 3.0])
     wavelengths = np.array([1000.0, 2000.0])
     fluxes = np.array(
         [
@@ -346,7 +347,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            times=np.array([2.0, 1.0, 3.0]),
+            phases=np.array([2.0, 1.0, 3.0]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -355,7 +356,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            times=times,
+            phases=phases,
             wavelengths=np.array([2000.0, 1000.0]),
             interpolation_type="linear",
             periodic=False,
@@ -365,7 +366,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            times=np.array([1.0, 1.0, 3.0]),
+            phases=np.array([1.0, 1.0, 3.0]),
             wavelengths=wavelengths,
             interpolation_type="linear",
             periodic=False,
@@ -374,7 +375,7 @@ def test_sed_template_data_from_components_fail() -> None:
     with pytest.raises(ValueError):
         SEDTemplate(
             fluxes,
-            times=times,
+            phases=phases,
             wavelengths=np.array([1000.0, 1000.0]),
             interpolation_type="linear",
             periodic=False,
@@ -473,7 +474,7 @@ def test_create_sed_template_model() -> None:
 
 def test_create_sed_template_model_from_grid() -> None:
     """Test that we can create an SEDTemplateModel object from grid data."""
-    times = np.array([0.0, 1.0, 2.0, 3.0])
+    phases = np.array([0.0, 1.0, 2.0, 3.0])
     wavelengths = np.array([1000.0, 2000.0, 3000.0])
     sed_values = np.array(
         [
@@ -485,7 +486,7 @@ def test_create_sed_template_model_from_grid() -> None:
     )
     model = SEDTemplateModel(
         sed_values,
-        times=times,
+        phases=phases,
         wavelengths=wavelengths,
         sed_data_t0=0.0,
         interpolation_type="linear",
