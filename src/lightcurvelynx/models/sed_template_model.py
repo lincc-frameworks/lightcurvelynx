@@ -74,13 +74,15 @@ class SEDTemplate:
         baseline=None,
         **kwargs,
     ):
+        if (wavelengths is None) != (times is None):
+            raise ValueError("wavelengths and times must either both be provided or both be None.")
         if wavelengths is None or times is None:
             # Extract the grid data from the input such that the phases and wavelengths
             # are in sorted order.
             grid_data = np.asarray(grid_data)
             if grid_data.ndim != 2 or grid_data.shape[1] != 3:
                 raise ValueError(
-                    "If wavelengths or times are not provided, grid_data must be a 2D array with "
+                    "If wavelengths and times are not provided, grid_data must be a 2D array with "
                     "shape (N x 3). Got {grid_data.shape} instead."
                 )
             self.phases, self.wavelengths, sed_values = SEDTemplate._three_column_to_matrix(grid_data)
@@ -99,10 +101,10 @@ class SEDTemplate:
             raise ValueError("Phases array is empty.")  # pragma: no cover
         if len(self.wavelengths) == 0:
             raise ValueError("Wavelengths array is empty.")  # pragma: no cover
-        if not np.all(np.diff(self.phases) >= 0):
-            raise ValueError("Phases must be sorted in ascending order.")  # pragma: no cover
-        if not np.all(np.diff(self.wavelengths) >= 0):
-            raise ValueError("Wavelengths must be sorted in ascending order.")  # pragma: no cover
+        if not np.all(np.diff(self.phases) > 0):
+            raise ValueError("Phases must be monotonically increasing.")
+        if not np.all(np.diff(self.wavelengths) > 0):
+            raise ValueError("Wavelengths must be monotonically increasing.")
 
         # Apply the sed_data_t0 offset to the phases to get the times.
         self.times = self.phases - sed_data_t0
@@ -316,7 +318,10 @@ class SEDTemplateModel(SEDModel):
 
         1) a SEDTemplate instance, or
         2) a numpy array of shape (T, 3) array where the first column is phase (in days), the
-           second column is wavelength (in Angstroms), and the third column is the SED value (in nJy).
+           second column is wavelength (in Angstroms), and the third column is the SED
+           value (in nJy).
+        3) a (T x W) numpy array containing the fluxes for each time and wavelength combination
+           (both times and wavelengths must be given).
     sed_data_t0 : float or None, optional
         The reference epoch of the input template. This is the time stamp of the input
         array that will correspond to t0 in the model. This is only required if the template
@@ -328,6 +333,12 @@ class SEDTemplateModel(SEDModel):
     baseline : np.ndarray or None, optional
         A length W array of baseline SED values for each wavelength. This is only used
         for non-periodic templates when they are not active. Default is None.
+    times : np.ndarray or None, optional
+        A length T array of times corresponding to the rows of the flux array. This is only required
+        if the template is passed as a (T x W) numpy array. Default is None.
+    wavelengths : np.ndarray or None, optional
+        A length W array of wavelengths corresponding to the columns of the flux array. This is only required
+        if the template is passed as a (T x W) numpy array. Default is None.
     """
 
     def __init__(
@@ -338,6 +349,8 @@ class SEDTemplateModel(SEDModel):
         interpolation_type="linear",
         periodic=False,
         baseline=None,
+        times=None,
+        wavelengths=None,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -354,6 +367,8 @@ class SEDTemplateModel(SEDModel):
                 periodic=periodic,
                 baseline=baseline,
                 interpolation_type=interpolation_type,
+                times=times,
+                wavelengths=wavelengths,
             )
 
         # Check that t0 is set.

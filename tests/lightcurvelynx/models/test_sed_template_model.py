@@ -312,6 +312,36 @@ def test_sed_template_data_from_components() -> None:
             periodic=False,
         )
 
+    # We fail if only one of the two arrays is provided.
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            times=times,
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            wavelengths=wavelengths,
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+
+def test_sed_template_data_from_components_fail() -> None:
+    """Test failure cases when creating from components."""
+    times = np.array([1.0, 2.0, 3.0])
+    wavelengths = np.array([1000.0, 2000.0])
+    fluxes = np.array(
+        [
+            [10.0, 20.0],
+            [15.0, 25.0],
+            [20.0, 30.0],
+        ]
+    )
+
     # We fail if the times or wavelengths are not sorted.
     with pytest.raises(ValueError):
         SEDTemplate(
@@ -327,6 +357,25 @@ def test_sed_template_data_from_components() -> None:
             fluxes,
             times=times,
             wavelengths=np.array([2000.0, 1000.0]),
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+    # We fail is the arrays are not monotonically increasing.
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            times=np.array([1.0, 1.0, 3.0]),
+            wavelengths=wavelengths,
+            interpolation_type="linear",
+            periodic=False,
+        )
+
+    with pytest.raises(ValueError):
+        SEDTemplate(
+            fluxes,
+            times=times,
+            wavelengths=np.array([1000.0, 1000.0]),
             interpolation_type="linear",
             periodic=False,
         )
@@ -420,6 +469,52 @@ def test_create_sed_template_model() -> None:
     )
     assert model3.minphase() is None
     assert model3.maxphase() is None
+
+
+def test_create_sed_template_model_from_grid() -> None:
+    """Test that we can create an SEDTemplateModel object from grid data."""
+    times = np.array([0.0, 1.0, 2.0, 3.0])
+    wavelengths = np.array([1000.0, 2000.0, 3000.0])
+    sed_values = np.array(
+        [
+            [5.0, 15.0, 5.0],
+            [10.0, 20.0, 5.0],
+            [15.0, 25.0, 5.0],
+            [10.0, 15.0, 5.0],
+        ]
+    )
+    model = SEDTemplateModel(
+        sed_values,
+        times=times,
+        wavelengths=wavelengths,
+        sed_data_t0=0.0,
+        interpolation_type="linear",
+        periodic=False,
+        t0=0.0,
+    )
+    assert len(model.times) == 4
+    assert len(model.wavelengths) == 3
+    assert model.minwave() == 1000.0
+    assert model.maxwave() == 3000.0
+    assert model.minphase() == 0.0
+    assert model.maxphase() == 3.0
+
+    # Evaluate the model at some times and wavelengths.
+    eval_times = np.array([1.5, 2.5, 3.5])
+    eval_waves = np.array([1000.0, 2000.0, 2500.0])
+    state = model.sample_parameters(num_samples=1)
+
+    # We should get a warning, because the last point is outside the range of the data.
+    with pytest.warns(UserWarning):
+        sed_values = model.evaluate_sed(eval_times, eval_waves, graph_state=state)
+    expected_values = np.array(
+        [
+            [12.5, 22.5, 13.75],
+            [12.5, 20.0, 12.5],
+            [0.0, 0.0, 0.0],
+        ]
+    )
+    assert np.allclose(sed_values, expected_values)
 
 
 def test_create_sed_template_model_from_template() -> None:
