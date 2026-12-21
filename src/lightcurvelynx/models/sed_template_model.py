@@ -44,7 +44,15 @@ class SEDTemplate:
     Parameters
     ----------
     grid_data : np.ndarray
-        A 2D array of shape (N x 3) containing phases, wavelengths, and fluxes.
+        The data for the template. This can either be a 2D "component" matrix of shape (N x 3)
+        containing columns for phases, wavelengths, and fluxes. Or, if the phases and wavelength
+        arrays are provided, the data can be a 2D "value" matrix of shape (T x W) containing
+        the fluxes for each time and wavelength combination.
+    times : np.ndarray, optional
+        A length T array of the phases (times relative to the reference epoch) for the SED.
+        Required if grid_data is a 2D "value" matrix.
+    wavelengths : np.ndarray, optional
+        A length W array of the wavelengths for the SED. Required if grid_data is a 2D "value" matrix.
     sed_data_t0 : float, optional
         The reference epoch of the input SED template. This is the time stamp of the input
         array that will correspond to t0 in the model. Default is 0.0.
@@ -62,6 +70,8 @@ class SEDTemplate:
     def __init__(
         self,
         grid_data,
+        times=None,
+        wavelengths=None,
         *,
         sed_data_t0=0.0,
         interpolation_type="linear",
@@ -69,23 +79,46 @@ class SEDTemplate:
         baseline=None,
         **kwargs,
     ):
-        # Extract the grid data from the input such that the phases and wavelengths are in sorted order.
-        grid_data = np.asarray(grid_data)
-        if grid_data.ndim != 2 or grid_data.shape[1] != 3:
-            raise ValueError(
-                f"grid_data must be a 2D array with shape (N x 3). Got {grid_data.shape} instead."
-            )
-        self.phases, self.wavelengths, sed_values = SEDTemplate._three_column_to_matrix(grid_data)
+        if (wavelengths is None) != (times is None):
+            raise ValueError("wavelengths and phases must either both be provided or both be None.")
+        if wavelengths is None or times is None:
+            # Extract the grid data from the three-column input (phase, wavelength, flux) such that
+            # the times and wavelengths are in sorted order.
+            grid_data = np.asarray(grid_data)
+            if grid_data.ndim != 2 or grid_data.shape[1] != 3:
+                raise ValueError(
+                    "If wavelengths and times are not provided, grid_data must be a 2D array with "
+                    f"shape (N x 3). Got {grid_data.shape} instead."
+                )
+            self.phases, self.wavelengths, sed_values = SEDTemplate._three_column_to_matrix(grid_data)
+        else:
+            self.phases = np.asarray(times)
+            self.wavelengths = np.asarray(wavelengths)
+            sed_values = np.asarray(grid_data)
 
-        # Check that the data is not empty and sorted.
-        if len(self.phases) == 0:
-            raise ValueError("Phases array is empty.")  # pragma: no cover
-        if len(self.wavelengths) == 0:
-            raise ValueError("Wavelengths array is empty.")  # pragma: no cover
-        if not np.all(np.diff(self.phases) >= 0):
-            raise ValueError("Phases must be sorted in ascending order.")  # pragma: no cover
-        if not np.all(np.diff(self.wavelengths) >= 0):
-            raise ValueError("Wavelengths must be sorted in ascending order.")  # pragma: no cover
+        # Check that the data has enough elements to define a valid SED template.
+        if len(self.phases) < 2:
+            raise ValueError("Times array must have at least two elements.")
+        if not all(np.isfinite(self.phases)):
+            raise ValueError("Input times contain NaNs or infinite values.")
+        if not np.all(np.diff(self.phases) > 0):
+            raise ValueError("The times must be monotonically increasing.")
+
+        if len(self.wavelengths) < 2:
+            raise ValueError("You must provide at least two wavelengths.")
+        if not all(np.isfinite(self.wavelengths)):
+            raise ValueError("Input wavelengths contain NaNs or infinite values.")
+        if not np.all(np.diff(self.wavelengths) > 0):
+            raise ValueError("Wavelengths must be monotonically increasing.")
+
+        # Check the dimensions of the SED values match the phases and wavelengths.
+        if sed_values.shape != (len(self.phases), len(self.wavelengths)):
+            raise ValueError(
+                f"grid_data shape {sed_values.shape} must match (len(phases), len(wavelengths)) "
+                f"= ({len(self.phases)}, {len(self.wavelengths)})."
+            )
+        if not np.all(np.isfinite(sed_values)):
+            raise ValueError("Input SED values contain NaNs or infinite values.")
 
         # Apply the sed_data_t0 offset to the phases to get the times.
         self.times = self.phases - sed_data_t0
@@ -133,6 +166,8 @@ class SEDTemplate:
                 bounds_error=False,
                 fill_value=0.0,
             )
+        else:
+            self.baseline_interp = None
 
     @property
     def is_periodic(self):
@@ -141,7 +176,8 @@ class SEDTemplate:
 
     @classmethod
     def from_file(cls, file_path, **kwargs):
-        """Create a SEDTemplate from a file containing three-column data.
+        """Create a SEDTemplate from a file containing three-column data:
+        times, wavelengths, and fluxes.
 
         Parameters
         ----------
@@ -168,6 +204,11 @@ class SEDTemplate:
         a convenience method that packs the data into (and then later unpacks the data from) the
         required three-column format.
 
+        Notes
+        -----
+        This function is deprecated and will be removed in a future version. Users can now
+        directly use the SEDTemplate constructor with the appropriate arguments.
+
         Parameters
         ----------
         times : np.ndarray
@@ -179,25 +220,20 @@ class SEDTemplate:
         **kwargs : dict
             Additional keyword arguments to pass to the SEDTemplate constructor.
         """
-        times = np.asarray(times)
-        wavelengths = np.asarray(wavelengths)
-        sed_values = np.asarray(sed_values)
+        warnings.warn(
+            (
+                "from_components is deprecated and will be removed in a future version. "
+                "Please use the SEDTemplate constructor directly with the appropriate arguments."
+            ),
+            DeprecationWarning,
+        )
 
-        if sed_values.shape != (len(times), len(wavelengths)):
-            raise ValueError(
-                f"sed_values shape {sed_values.shape} must match (len(times), len(wavelengths)) "
-                f"= ({len(times)}, {len(wavelengths)})."
-            )
-
-        # Pack the data into three-column format. This effectively mirrors a double loop that
-        # builds flattened arrays by iterating over all times and for each time, iterates
-        # over all wavelengths.
-        grid_data = np.zeros((len(times) * len(wavelengths), 3))
-        grid_data[:, 0] = np.repeat(times, len(wavelengths))
-        grid_data[:, 1] = np.tile(wavelengths, len(times))
-        grid_data[:, 2] = sed_values.ravel()
-
-        return cls(grid_data, **kwargs)
+        return cls(
+            sed_values,
+            times=times,
+            wavelengths=wavelengths,
+            **kwargs,
+        )
 
     def evaluate_sed(self, times, wavelengths):
         """Evaluate the SED at the given times and wavelengths.
@@ -228,7 +264,7 @@ class SEDTemplate:
             )
 
             # Outside the time range use the (wavelength-interpolated) baseline value.
-            if self.baseline is not None:
+            if self.baseline_interp is not None:
                 baseline_values = self.baseline_interp(query_waves)
                 sed_values[np.ix_(~time_in_range, wave_in_range)] = baseline_values
         else:
@@ -268,14 +304,16 @@ class SEDTemplate:
         -----
         UserWarning
             If there are duplicate phase/wavelength pairs; the first value is kept.
+            Also if phase/wavelength combinations are missing; these values are set to zero.
         """
         phases = data[:, 0]
         wavelengths = data[:, 1]
         fluxes = data[:, 2]
 
-        # Create an empty T x W matrix for the SED values.
-        unique_wavelengths = np.sort(np.unique(wavelengths))
-        unique_phases = np.sort(np.unique(phases))
+        # Find the (sorted) unique phases and wavelengths (unique sorts by default) and
+        # create an empty T x W matrix for the SED values.
+        unique_wavelengths = np.unique(wavelengths)
+        unique_phases = np.unique(phases)
         sed_matrix = np.zeros((len(unique_phases), len(unique_wavelengths)))
 
         # For each phase and wavelength find the matrix index where it should go,
@@ -286,18 +324,52 @@ class SEDTemplate:
         # Use a flat index to check for duplicate phase/wavelength pairs. If a
         # duplicate is found, warn the user and only keep the first occurrence.
         flat_idx = phase_idx * len(unique_wavelengths) + wave_idx
-        if len(flat_idx) != len(np.unique(flat_idx)):
+        unique_flat_idx, first_idx = np.unique(flat_idx, return_index=True)
+        if len(flat_idx) != len(unique_flat_idx):
             warnings.warn(
                 "Duplicate phase/wavelength pairs found; keeping the first value.",
                 UserWarning,
             )
-            first_idx = np.unique(flat_idx, return_index=True)[1]
             phase_idx = phase_idx[first_idx]
             wave_idx = wave_idx[first_idx]
             fluxes = fluxes[first_idx]
         sed_matrix[phase_idx, wave_idx] = fluxes
 
+        missing_count = sed_matrix.size - len(unique_flat_idx)
+        if missing_count:
+            warnings.warn(
+                f"SED grid is missing {missing_count} phase/wavelength combinations. "
+                "Using 0.0 for the missing combinations."
+            )
+
         return unique_phases, unique_wavelengths, sed_matrix
+
+    def plot(self, *, t0=None):
+        """Plot the SED template as a surface over time and wavelength.
+
+        Parameters
+        ----------
+        t0 : float, optional
+            The reference time for the zero phase that is used to shift the
+            phases to MJD. If not provided, the plot will be in phase space.
+            Default: None (plot in phase space if not provided)
+        """
+        import matplotlib.pyplot as plt
+
+        times, wavelengths = np.meshgrid(self.times, self.wavelengths, indexing="ij")
+        fluxes = self.interp(self.times, self.wavelengths)
+        fig = plt.figure(figsize=(8, 6))
+        ax = fig.add_subplot(111, projection="3d")
+
+        if t0 is None:
+            ax.plot_surface(times, wavelengths, fluxes, cmap="viridis")
+            ax.set_xlabel("Phase (Days)")
+        else:
+            ax.plot_surface(times + t0, wavelengths, fluxes, cmap="viridis")
+            ax.set_xlabel("Time (MJD)")
+        ax.set_ylabel("Wavelength (Å)")
+        ax.set_zlabel("Flux (nJy)")
+        ax.set_title("SED Template")
 
 
 class SEDTemplateModel(SEDModel):
@@ -335,7 +407,16 @@ class SEDTemplateModel(SEDModel):
 
         1) a SEDTemplate instance, or
         2) a numpy array of shape (T, 3) array where the first column is phase (in days), the
-           second column is wavelength (in Angstroms), and the third column is the SED value (in nJy).
+           second column is wavelength (in Angstroms), and the third column is the SED
+           value (in nJy).
+        3) a (T x W) numpy array containing the fluxes for each time and wavelength combination
+           (both times and wavelengths must be given).
+    times : np.ndarray or None, optional
+        A length T array of phases (times relative to t0) corresponding to the rows of the flux array.
+        This is only required if the template is passed as a (T x W) numpy array. Default is None.
+    wavelengths : np.ndarray or None, optional
+        A length W array of wavelengths corresponding to the columns of the flux array. This is only required
+        if the template is passed as a (T x W) numpy array. Default is None.
     sed_data_t0 : float or None, optional
         The reference epoch of the input template. This is the time stamp of the input
         array that will correspond to t0 in the model. This is only required if the template
@@ -353,6 +434,8 @@ class SEDTemplateModel(SEDModel):
         self,
         template,
         *,
+        times=None,
+        wavelengths=None,
         sed_data_t0=None,
         interpolation_type="linear",
         periodic=False,
@@ -369,6 +452,8 @@ class SEDTemplateModel(SEDModel):
                 raise ValueError("sed_data_t0 must be provided when template is not a SEDTemplate instance.")
             self.template = SEDTemplate(
                 template,
+                times=times,
+                wavelengths=wavelengths,
                 sed_data_t0=sed_data_t0,
                 periodic=periodic,
                 baseline=baseline,
@@ -495,6 +580,23 @@ class SEDTemplateModel(SEDModel):
         """
         shifted_times = times - self.get_param(graph_state, "t0")
         return self.template.evaluate_sed(shifted_times, wavelengths)
+
+    def plot(self, *, graph_state=None):
+        """Plot the SED template as a 3D surface.
+
+        Parameters
+        ----------
+        graph_state : GraphState, optional
+            An object mapping graph parameters to their values. If None, the curve
+            is plotted in phase space.
+        """
+        if graph_state is None:
+            t0 = 0.0
+        elif graph_state.num_samples != 1:
+            raise ValueError("Graph state must have exactly one sample for plotting.")
+        else:
+            t0 = self.get_param(graph_state, "t0")
+        self.template.plot(t0=t0)
 
 
 class MultiSEDTemplateModel(SEDModel):

@@ -18,7 +18,7 @@ dynamic = ["version"]
 requires-python = ">=3.11"
 dependencies = [
     "astropy",
-    "astroquery",
+    "astroquery>=0.4.12",  # Needed for the Roman data in MAST
     "cdshealpix",
     "citation-compass>=0.1.0",
     "joblib",  # Used for parallel execution with Joblib
