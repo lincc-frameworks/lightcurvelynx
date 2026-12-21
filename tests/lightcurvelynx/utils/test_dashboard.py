@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 import sncosmo
 
@@ -12,6 +13,31 @@ from lightcurvelynx.utils import dashboard
 
 widgets = pytest.importorskip("ipywidgets")
 pytest.importorskip("IPython")
+
+
+@pytest.mark.parametrize("show_all", [False, True])
+def test_sky_figure_ra_orientation(show_all):
+    """Test that RA increases from right to left on the Mollweide projection."""
+    pytest.importorskip("plotly.graph_objects")
+    results = pd.DataFrame({"ra": [0.0, 90.0, 180.0, 270.0, 360.0, -90.0], "dec": [0.0] * 6})
+
+    fig = dashboard._sky_figure(results, 1, show_all=show_all)
+
+    assert list(fig.data[0].lon) == [-180, -90, 0, 90, 180]
+    assert list(fig.data[0].text) == ["180°", "90°", "RA 0°", "270°", "180°"]
+    selected = fig.data[-1]
+    np.testing.assert_array_equal(selected.lon, [-90.0])
+    np.testing.assert_array_equal(selected.customdata, [[90.0, 1]])
+    assert "%{customdata[0]}" in selected.hovertemplate
+    assert "Result: %{customdata[1]}" in selected.hovertemplate
+    if show_all:
+        others = fig.data[-2]
+        np.testing.assert_array_equal(others.lon, [0.0, -180.0, 90.0, 0.0, 90.0])
+        np.testing.assert_array_equal(
+            others.customdata, [[0.0, 0], [180.0, 2], [270.0, 3], [360.0, 4], [-90.0, 5]]
+        )
+        assert "%{customdata[0]}" in others.hovertemplate
+        assert "Result: %{customdata[1]}" in others.hovertemplate
 
 
 @pytest.mark.parametrize("with_model", [False, True])
@@ -85,7 +111,7 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     assert widget.children[0].description == "Result (0 - 1):"
     left_children = widget.children[1].children[0].children
     assert isinstance(left_children[1], widgets.Output)
-    assert left_children[2].description == "Show All Positions"
+    assert left_children[2].description == "Show All Results"
     assert isinstance(left_children[3], widgets.Output)
     assert left_children[4].description == "Hide Internal Nodes"
     figures = [item for item in displayed if isinstance(item, plotly.Figure)]

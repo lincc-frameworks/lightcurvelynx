@@ -21,7 +21,15 @@ from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
 
-def _sky_figure(results, position, *, show_all=False):
+def _sky_figure(
+    results,
+    position,
+    *,
+    show_all=False,
+    width=280,
+    height=160,
+    showlegend=False,
+):
     """Create a Mollweide sky map from result coordinates in degrees.
 
     Parameters
@@ -32,6 +40,15 @@ def _sky_figure(results, position, *, show_all=False):
         The index of the selected object in the results data frame.
     show_all : bool, optional
         Whether to show the other objects as well as the selected object.
+    width : int, optional
+        The width of the figure in pixels.
+        Default is 280.
+    height : int, optional
+        The height of the figure in pixels.
+        Default is 160.
+    showlegend : bool, optional
+        Whether to display the legend.
+        Default is False.
     """
     try:
         import plotly.graph_objects as go
@@ -50,19 +67,19 @@ def _sky_figure(results, position, *, show_all=False):
         raise ValueError("Declination must be between -90 and 90 degrees.")  # pragma: no cover
     valid = np.isfinite(ra) & np.isfinite(dec)
 
-    # Convert the valid RA values to the range [-180, 180] for the Mollweide projection.
+    # Reverse RA so it increases from right to left, as viewed from inside the sky.
     longitude = np.full(ra.shape, np.nan)
-    longitude[valid] = (ra[valid] + 180.0) % 360.0 - 180.0
+    longitude[valid] = (180.0 - ra[valid]) % 360.0 - 180.0
 
     # Plotly's geographic grid does not provide tick labels, so we add them here.
     fig = go.Figure()
     fig.add_trace(
         go.Scattergeo(
-            lon=[-180, -90, 0, 90],
-            lat=[0, 0, 0, 0],
-            text=["180°", "270°", "RA 0°", "90°"],
+            lon=[-180, -90, 0, 90, 180],
+            lat=[0, 0, 0, 0, 0],
+            text=["180°", "90°", "RA 0°", "270°", "180°"],
             mode="text",
-            textposition=["bottom right", "bottom center", "bottom center", "bottom center"],
+            textposition=["bottom right", "bottom center", "bottom center", "bottom center", "bottom left"],
             textfont={"size": 9, "color": "black"},
             hoverinfo="skip",
             showlegend=False,
@@ -89,7 +106,16 @@ def _sky_figure(results, position, *, show_all=False):
             go.Scattergeo(
                 lon=longitude[other_objects].tolist(),
                 lat=dec[other_objects].tolist(),
-                customdata=ra[other_objects, np.newaxis].tolist(),
+                customdata=list(
+                    zip(
+                        ra[other_objects].tolist(),
+                        np.flatnonzero(other_objects).tolist(),
+                        strict=True,
+                    )
+                ),
+                hovertemplate=(
+                    "Result: %{customdata[1]}<br>RA: %{customdata[0]}°<br>Dec: %{lat}°<extra></extra>"
+                ),
                 mode="markers",
                 marker={"size": 5, "color": "royalblue", "opacity": 0.6},
                 name="Other objects",
@@ -102,7 +128,10 @@ def _sky_figure(results, position, *, show_all=False):
             go.Scattergeo(
                 lon=[longitude[position]],
                 lat=[dec[position]],
-                customdata=[[ra[position]]],
+                customdata=[[ra[position], position]],
+                hovertemplate=(
+                    "Result: %{customdata[1]}<br>RA: %{customdata[0]}°<br>Dec: %{lat}°<extra></extra>"
+                ),
                 mode="markers",
                 marker={"size": 10, "color": "red"},
                 name="Selected object",
@@ -115,9 +144,9 @@ def _sky_figure(results, position, *, show_all=False):
         )  # pragma: no cover
 
     fig.update_layout(
-        width=280,
-        height=160,
-        showlegend=False,
+        width=width,
+        height=height,
+        showlegend=showlegend,
         margin={"l": 10, "r": 10, "t": 5, "b": 5},
         hoverlabel=dict(bgcolor="white", font_color="black"),
         geo={
@@ -178,6 +207,7 @@ def _lightcurve_figure(
 
     # Check whether we are able to overlay the model. If so, precompute the times at
     # which to evaluate the model.
+    model_start_time = lightcurve["mjd"].min()
     if model is not None:
         if graph_state is None or survey_info is None:
             warnings.warn(
@@ -187,7 +217,7 @@ def _lightcurve_figure(
             model = None  # pragma: no cover
         if graph_state.num_samples != 1:  # pragma: no cover
             raise ValueError("Only single-object graph_states are supported for plotting.")
-        model_times = np.linspace(lightcurve["mjd"].min(), lightcurve["mjd"].max(), 500)
+        model_times = np.linspace(model_start_time, lightcurve["mjd"].max(), 500)
 
     # Extract the survey index from the light curve data frame. If it doesn't
     # exist, assume all observations belong to the first survey.
@@ -239,7 +269,8 @@ def _lightcurve_figure(
         current_filters = np.unique(survey_observations["filter"])
         colormap = _build_colormap(current_filters)
 
-        # Plot the observations for each filter in this survey's subplot.
+        # Plot the observations for each filter in this survey's subplot. We plot in
+        # days since the first observation to make the x-axis more interpretable.
         for filter_name in current_filters:
             observations = survey_observations[survey_observations["filter"] == filter_name]
             name = f"{survey_name}_{filter_name}"
@@ -265,7 +296,7 @@ def _lightcurve_figure(
 
                 fig.add_trace(
                     go.Scatter(
-                        x=model_times.tolist(),
+                        x=(model_times - model_start_time).tolist(),
                         y=model_values.tolist(),
                         mode="lines" if len(model_times) > 1 else "markers",
                         name=f"Model {name}",
@@ -284,17 +315,17 @@ def _lightcurve_figure(
             if plot_magnitudes:
                 observations = observations[np.isfinite(observations["flux"]) & (observations["flux"] > 0)]
                 y_values, y_errors = flux2mag(observations["flux"], observations["fluxerr"])
-                observation_hover = "Magnitude: %{y} mag<br>Magnitude error: %{customdata[0]} mag"
+                observation_hover = "Magnitude: %{y:.3f} mag<br>Magnitude error: %{customdata[0]:.3f} mag"
             else:
                 y_values = observations["flux"]
                 y_errors = observations["fluxerr"]
-                observation_hover = "Flux: %{y:.2f} nJy<br>Flux error: %{customdata[0]:.2f} nJy"
+                observation_hover = "Flux: %{y:.3f} nJy<br>Flux error: %{customdata[0]:.3f} nJy"
 
             fig.add_trace(
                 go.Scatter(
-                    x=observations["mjd"].tolist(),
+                    x=(observations["mjd"] - model_start_time).tolist(),
                     y=y_values.tolist(),
-                    customdata=np.array([y_errors]).T.tolist(),
+                    customdata=np.array([y_errors, (observations["mjd"])]).T.tolist(),
                     error_y={"type": "data", "array": y_errors.tolist(), "visible": True},
                     mode="markers",
                     name=f"Obs {name}",
@@ -303,7 +334,8 @@ def _lightcurve_figure(
                     legendrank=0,  # Group together the observation trace legend entries.
                     marker={"color": color},
                     hovertemplate=(
-                        f"%{{fullData.name}}<br>MJD: %{{x:.0f}}<br>{observation_hover}<extra></extra>"
+                        f"%{{fullData.name}}<br>MJD: %{{customdata[1]:.4f}}"
+                        f"<br>{observation_hover}<extra></extra>"
                     ),
                 ),
                 row=row,
@@ -311,7 +343,12 @@ def _lightcurve_figure(
             )
 
     # Add an overall title for the x-axis and y-axis.
-    fig.update_xaxes(title_text="Time (MJD)", row=len(survey_data), col=1)
+    fig.update_xaxes(
+        title_text=f"Days Since First Observation (MJD={model_start_time})",
+        nticks=10,
+        row=len(survey_data),
+        col=1,
+    )
     if plot_magnitudes:
         fig.update_yaxes(title_text="Magnitude (AB)", autorange="reversed")
     else:
@@ -462,7 +499,7 @@ def create_dashboard(results, *, model=None, survey_info=None):
     has_positions = "ra" in results.columns and "dec" in results.columns
     show_all_positions = widgets.Checkbox(
         value=False,
-        description="Show All Positions",
+        description="Show All Results",
         indent=False,
         disabled=not has_positions,
         style={"description_width": "initial"},
