@@ -175,7 +175,7 @@ class SEDTemplate:
         return self.period is not None
 
     @classmethod
-    def from_three_column_file(cls, file_path, **kwargs):
+    def from_file(cls, file_path, **kwargs):
         """Create a SEDTemplate from a file containing three-column data:
         times, wavelengths, and fluxes.
 
@@ -415,7 +415,7 @@ class SEDTemplateModel(SEDModel):
         SEDTemplateModel
             The created SEDTemplateModel instance.
         """
-        template = SEDTemplate.from_three_column_file(file_path, **kwargs)
+        template = SEDTemplate.from_file(file_path, **kwargs)
         return cls(template, **kwargs)
 
     @property

@@ -412,15 +412,15 @@ def test_sed_template_data_from_components_fail() -> None:
         )
 
 
-def test_sed_template_data_from_three_column_file(test_data_dir):
+def test_sed_template_data_from_file(test_data_dir):
     """Test that we can create a SEDTemplate from a file."""
     filename = test_data_dir / "truncated-salt2-h17" / "salt2_template_0.dat"
-    data = SEDTemplate.from_three_column_file(filename)
+    data = SEDTemplate.from_file(filename)
     assert len(data.times) == 26
     assert len(data.wavelengths) == 401
 
     with pytest.raises(FileNotFoundError):
-        SEDTemplate.from_three_column_file(test_data_dir / "nonexistent-file.dat")
+        SEDTemplate.from_file(test_data_dir / "nonexistent-file.dat")
 
 
 def test_create_sed_template_model() -> None:
