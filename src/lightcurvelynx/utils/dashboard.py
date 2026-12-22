@@ -410,7 +410,7 @@ def _lightcurve_figure(
                         "symbol": np.where(observations["is_saturated"], "x", "circle").tolist(),
                     },
                     hovertemplate=(
-                        f"%<b>{{fullData.name}}</b><br>MJD: %{{customdata[1]:.4f}}"
+                        f"<b>%{{fullData.name}}</b><br>MJD: %{{customdata[1]:.4f}}"
                         f"<br>{observation_hover}"
                         f"<br>Filter: %{{customdata[2]}}"
                         f"<br>Saturated: %{{customdata[3]}}<br><extra></extra>"
@@ -606,7 +606,7 @@ def results_explorer_dashboard(
         style={"description_width": "initial"},
     )
     plot_t0 = widgets.Checkbox(
-        value=False,
+        value=True,
         description="Plot t0 Line",
         indent=False,
         disabled="t0" not in results.columns,
