@@ -113,7 +113,7 @@ def eval_blackbody_aa_k(temp, wave):
 
     # Evaluate the Planck function in terms of frequency with the following units:
     # frequency (freq_hz) is in Hz, temperature (temp) is in K, Planck constant (h)
-    # is in erg s, Boltzmann constant (k_B) is in erg/K. The formula gives the ouput
+    # is in erg s, Boltzmann constant (k_B) is in erg/K. The formula gives the output
     # in CGS units of erg/s/cm^2/Hz/steradian.
     exponent = const.h.cgs.value * freq_hz / (const.k_B.cgs.value * temp)
 

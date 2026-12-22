@@ -5,7 +5,7 @@ from lightcurvelynx.models.physical_model import SEDModel
 
 
 class GaussianGalaxy(SEDModel):
-    """A galaxy with constant brightness that falls of as a Guassian
+    """A galaxy with constant brightness that falls of as a Gaussian
     as the distance from the center increases.
 
     Parameterized values include:
@@ -78,7 +78,7 @@ class GaussianGalaxy(SEDModel):
                 dec * np.pi / 180.0,
             )
 
-        # Scale the brightness as a Guassian function centered on the object's RA and Dec.
+        # Scale the brightness as a Gaussian function centered on the object's RA and Dec.
         std = params["galaxy_radius_std"]
         scale = np.exp(-(dist * dist) / (2.0 * std * std))
 

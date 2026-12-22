@@ -725,7 +725,7 @@ class RomanObsTable(ObsTable):
 
     def infer_component_start_time(self, field_time_offset=None, after_component_delay_time=None):
         """
-        Infer the start time of each survey commponent for Roman HLTDS.
+        Infer the start time of each survey component for Roman HLTDS.
 
         Parameters
         ----------

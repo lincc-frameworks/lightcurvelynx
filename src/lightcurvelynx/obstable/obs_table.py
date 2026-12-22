@@ -998,7 +998,7 @@ class ObsTable:
         When a flux value exceeds the saturation limit, it is clipped to the limit and flagged as
         saturated. In these cases, the associated flux_error is increased to account for the offset
         introduced by clipping. The new error is computed as the quadrature sum of the original
-        flux_error and the difference between the orginal flux and saturated flux::
+        flux_error and the difference between the original flux and saturated flux::
 
             saturated_flux_error = sqrt(flux_error**2 + (flux - saturated_flux)**2)
 

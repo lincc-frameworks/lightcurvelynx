@@ -30,7 +30,7 @@ class BasicMathNode(FunctionNode):
     expression : str
         The expression to evaluate.
     backend : str
-        The math libary to use. This is auto-converted to one of (math, np, or jnp)
+        The math library to use. This is auto-converted to one of (math, np, or jnp)
         depending on the input parameter.
 
     Parameters
@@ -38,7 +38,7 @@ class BasicMathNode(FunctionNode):
     expression : str
         The expression to evaluate.
     backend : str
-        The math libary to use. Must be one of: math, numpy, np, jax, or jnp.
+        The math library to use. Must be one of: math, numpy, np, jax, or jnp.
     node_label : str, optional
         An identifier (or name) for the current node.
     **kwargs : dict, optional
@@ -213,7 +213,7 @@ class BasicMathNode(FunctionNode):
 
     def _prepare(self, expression, **kwargs):
         """Rewrite a python expression that consists of only basic math to use
-        the prespecified math library. Santizes the string to prevent
+        the prespecified math library. Sanitizes the string to prevent
         arbitrary code execution.
 
         Parameters

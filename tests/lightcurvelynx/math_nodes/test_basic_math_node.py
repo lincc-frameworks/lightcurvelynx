@@ -174,7 +174,7 @@ def test_basic_math_node_autodiff_jax():
     node_a = SingleVariableNode("a", 16.0, node_label="a_node")
     node_b = SingleVariableNode("b", 1000.0, node_label="b_node")
 
-    # Create a basic math function and create tghe pytree.
+    # Create a basic math function and create the pytree.
     node = BasicMathNode(
         "sqrt(a) + 1.0 - log10(b)", a=node_a.a, b=node_b.b, node_label="diff_test", backend="jax"
     )

@@ -331,7 +331,7 @@ class AGN(SEDModel):
         # Set outer radius to infinity for now
         x_out = np.inf
 
-        # large x in exponetial causes overflow, but 1/inf is zero.
+        # large x in exponential causes overflow, but 1/inf is zero.
         with np.errstate(over="ignore"):
 
             def _fun_integr(x):
@@ -370,7 +370,7 @@ class AGN(SEDModel):
         mag_i : float
             The i band magnitude.
         """
-        # Adpated from Shen et al., 2013: https://adsabs.harvard.edu/full/2013BASI...41...61S
+        # Adapted from Shen et al., 2013: https://adsabs.harvard.edu/full/2013BASI...41...61S
         return 90 - 2.5 * np.log10(bolometric_luminosity)
 
     @staticmethod

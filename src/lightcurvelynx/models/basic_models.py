@@ -127,7 +127,7 @@ class SinWaveModel(SEDModel):
     Parameterized values include:
 
     * brightness - The inherent brightness
-    * frequency - The frequence of the sine wave.
+    * frequency - The frequency of the sine wave.
     * dec - The object's declination in degrees. [from BasePhysicalModel]
     * distance - The object's luminosity distance in pc. [from BasePhysicalModel]
     * ra - The object's right ascension in degrees. [from BasePhysicalModel]

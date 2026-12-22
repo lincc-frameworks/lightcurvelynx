@@ -175,7 +175,7 @@ def test_create_lightcurve_band_data_from_numpy() -> None:
 
 def test_create_lightcurve_band_data_from_lclib_table() -> None:
     """Test that we can create a simple LightcurveBandData object from a LCLIB table."""
-    # When creating the LightcurveBandData from a table, we specifc the values in magnitude,
+    # When creating the LightcurveBandData from a table, we specify the values in magnitude,
     # instead of flux.
     data = {
         "time": [0.0, 1.0, 2.0, 3.0, 4.0, 0.0],
@@ -221,7 +221,7 @@ def test_create_lightcurve_band_data_from_lclib_table() -> None:
 def test_create_lightcurve_band_data_from_lclib_table_times() -> None:
     """Test that we can create a simple LightcurveBandData object from a LCLIB table
     with non-zero starting times."""
-    # When creating the LightcurveBandData from a table, we specifc the values in magnitude,
+    # When creating the LightcurveBandData from a table, we specify the values in magnitude,
     # instead of flux.
     data = {
         "time": [5.0, 6.0, 7.0, 8.0, 9.0],
@@ -252,7 +252,7 @@ def test_create_lightcurve_band_data_from_lclib_table_times() -> None:
 
 def test_create_lightcurve_band_data_from_lclib_table_periodic() -> None:
     """Test that we can create a periodic LightcurveBandData object from a LCLIB table."""
-    # When creating the LightcurveBandData from a table, we specifc the values in magnitude,
+    # When creating the LightcurveBandData from a table, we specify the values in magnitude,
     # instead of flux.
     data = {
         "time": [0.0, 1.0, 2.0, 3.0, 4.0],

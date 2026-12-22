@@ -851,7 +851,7 @@ class SEDModel(BasePhysicalModel):
 
         # Post-effects are adjustments done to the flux density after computation.
         if self.apply_redshift and params["redshift"] != 0.0:
-            # We have alread checked that redshift is not None.
+            # We have already checked that redshift is not None.
             flux_density = rest_to_obs_flux(flux_density, params["redshift"])
 
         # Apply observer frame effects.

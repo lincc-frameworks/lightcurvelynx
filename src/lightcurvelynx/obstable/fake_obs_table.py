@@ -25,7 +25,7 @@ class FakeObsTable(ObsTable):
         Each value in the dictionary can be a string or a list of strings.
     bandflux_error : float or dict, optional
         If provided, use this constant flux error (in nJy) for all observations (overriding
-        the normal noise compuation). A value of 0.0 will produce a noise-free simulation.
+        the normal noise computation). A value of 0.0 will produce a noise-free simulation.
         If a dictionary is provided, it should map filter names to constant flux errors per-band.
         This setting should primarily be used for testing purposes.
     radius : float, optional
