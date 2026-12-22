@@ -216,6 +216,7 @@ def _lightcurve_figure(
     graph_state=None,
     survey_info=None,
     plot_magnitudes=False,
+    t0=None,
 ):
     """Create an interactive Plotly figure for one light curve with subplots for
     each survey.
@@ -236,6 +237,9 @@ def _lightcurve_figure(
     plot_magnitudes : bool, optional
         Whether to plot AB magnitudes instead of fluxes. Nonpositive fluxes are
         omitted. Default is False.
+    t0 : float, optional
+        The reference time to plot as a vertical line. If None then no vertical
+        line is plotted. Default is None.
 
     Returns
     -------
@@ -388,6 +392,15 @@ def _lightcurve_figure(
                 row=row,
                 col=1,
             )
+
+            # If we have a t0, plot it.
+            if t0 is not None:
+                fig.add_vline(
+                    x=t0 - model_start_time,
+                    line=dict(color="black", dash="solid"),
+                    row=row,
+                    col=1,
+                )
 
     # Add an overall title for the x-axis and y-axis.
     fig.update_xaxes(
@@ -542,15 +555,25 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         indent=False,
         style={"description_width": "initial"},
     )
-    has_positions = "ra" in results.columns and "dec" in results.columns
+
+    control_label = widgets.HTML("<b>Plot Curve Plotting Controls:</b>")
     plot_mag = widgets.Checkbox(
         value=False,
         description="Use Magnitudes",
         indent=False,
         style={"description_width": "initial"},
     )
+    plot_t0 = widgets.Checkbox(
+        value=False,
+        description="Plot t0 Line",
+        indent=False,
+        disabled="t0" not in results.columns,
+        style={"description_width": "initial"},
+    )
     parameters_output = widgets.Output()
     graph_state = None
+
+    has_positions = "ra" in results.columns and "dec" in results.columns
 
     def show_positions_func():
         with position_output:
@@ -567,6 +590,12 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
             if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
                 lightcurve = pd.DataFrame(columns=["mjd", "flux", "fluxerr", "filter"])
 
+            # Determine whether we are plotting the t0 line.
+            if plot_t0.value and "t0" in results.columns:
+                t0 = results["t0"].iloc[position]
+            else:
+                t0 = None
+
             display(
                 _lightcurve_figure(
                     lightcurve,
@@ -574,6 +603,7 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
                     graph_state=graph_state,
                     survey_info=survey_info,
                     plot_magnitudes=plot_mag.value,
+                    t0=t0,
                 )
             )
 
@@ -602,6 +632,7 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
     )
     plot_mag.observe(lambda change: show_lightcurve(selector.value), names="value")
+    plot_t0.observe(lambda change: show_lightcurve(selector.value), names="value")
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
@@ -610,7 +641,13 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         left_children.extend([hide_internal, parameters_output])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
     right_column = widgets.VBox(
-        [plot_mag, plot_output],
+        [
+            widgets.VBox(
+                [control_label, plot_mag, plot_t0],
+                layout=widgets.Layout(margin="0 0 0 40px"),
+            ),
+            plot_output,
+        ],
         layout=widgets.Layout(width="65%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])
