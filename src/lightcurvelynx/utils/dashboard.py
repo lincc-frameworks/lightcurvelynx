@@ -8,7 +8,6 @@ This feature is experimental and may change (or be removed) in future releases.
 """
 
 import warnings
-from collections import deque
 from html import escape
 from numbers import Number
 
@@ -19,7 +18,7 @@ from IPython.display import display
 from matplotlib.colors import to_hex
 
 from lightcurvelynx.astro_utils.mag_flux import flux2mag
-from lightcurvelynx.graph_state import DependencyGraph, GraphState
+from lightcurvelynx.graph_state import GraphState
 from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
@@ -769,14 +768,16 @@ def parameter_explorer_dashboard(results, *, model=None):
 
     # Create the UI controls for selecting nodes and parameters for the histogram axes.
     # Node 0 (x-axis) can be any node. Node 1 (y-axis) can be any node or None.
-    instructions = widgets.HTML(
-        "<b>Instructions:</b> Select a node and parameter to view its histogram. "
-        "Select a second node and parameter for a 2D histogram or scatter plot. "
+    scatter_plot = widgets.Checkbox(description="Scatter Plot", value=False, disabled=True)
+    depth_slider = widgets.IntSlider(
+        description="Max depth:",
+        min=0,
+        max=0,
+        value=0,
+        disabled=True,
+        continuous_update=False,
+        tooltip="Maximum number of dependency steps from the selected parameter.",
     )
-    column_labels = [
-        widgets.HTML(value="<b>Parameter Selection</b>"),
-        widgets.HTML(value="<b>Secondary Parameter (y-axis)</b>"),
-    ]
     nodes = [widgets.Dropdown(description="Node:") for _ in (1, 2)]
     all_nodes = list(graph_state.states.keys())
     if "-None-" in all_nodes:
@@ -790,32 +791,34 @@ def parameter_explorer_dashboard(results, *, model=None):
     all_params = {node: [param for param in graph_state.states[node]] for node in all_nodes}
     all_params["-None-"] = []
 
-    scatter_plot = widgets.Checkbox(description="Scatter Plot", value=False, disabled=True)
+    # Create section labels and text.
+    instructions = widgets.HTML(
+        "<b>Instructions:</b> Select a node and parameter to view its histogram. "
+        "Select a second node and parameter for a 2D histogram or scatter plot. "
+    )
+    column_labels = [
+        widgets.HTML(value="<b>Parameter Selection</b>"),
+        widgets.HTML(value="<b>Secondary Parameter (y-axis)</b>"),
+    ]
+
+    # Create the sections for the summary tables and plot output widgets for each column.
     summaries = [widgets.HTML() for _ in (1, 2)]
     plot_outputs = [
         widgets.Output(layout=widgets.Layout(width="100%", min_width="0", overflow="auto")) for _ in (1, 2)
     ]
-    depth_slider = widgets.IntSlider(
-        description="Max depth:",
-        min=0,
-        max=0,
-        value=0,
-        disabled=True,
-        continuous_update=False,
-        tooltip="Maximum number of dependency steps from the selected parameter.",
-    )
+
+    # Create the output widget for the dependency graph.
     dependency_output = widgets.Output(layout=widgets.Layout(width="100%", overflow="auto"))
 
-    # Use a flag to indicate that the selectors are being updated programmatically
+    # Use flags to indicate that the selectors are being updated programmatically
     # to avoid triggering multiple redraws.
     updating = False
     updating_depth = False
     graph_selection = None
 
     def _scalar_values(node, param):
-        """Extract scalar values for a given node and parameter while performing
-        basic validation. This is needed because the nodes can store a variety
-        of values.
+        """Extract scalar values for a given node and parameter while performing basic validation.
+        This is needed because the nodes can store a variety of values.
         """
         sampled = graph_state.states[node][param]
         sampled = [sampled] if graph_state.num_samples == 1 else sampled
@@ -826,6 +829,7 @@ def parameter_explorer_dashboard(results, *, model=None):
         return [None if value is pd.NA else value for value in sampled]
 
     def update_summary(index):
+        """Update the summary table for the given column index (right or left)."""
         node, param = nodes[index].value, parameters[index].value
         if node is None or node == "-None-" or param is None:
             summaries[index].value = ""
@@ -840,8 +844,8 @@ def parameter_explorer_dashboard(results, *, model=None):
             values = pd.Series(values).dropna()
             if values.empty:
                 message = "No numeric values available."
-            elif not all(isinstance(value, Number) and not np.iscomplexobj(value) for value in values):
-                message = "Statistics require numeric values."
+            elif not all(isinstance(value, Number) for value in values):
+                message = "Statistics only available for numeric values."
             else:
                 values = pd.to_numeric(values)
                 stats = [values.min(), values.max(), values.mean(), values.median()]
@@ -883,43 +887,36 @@ def parameter_explorer_dashboard(results, *, model=None):
                 return
 
             # Build a subgraph for just the incoming dependencies of the selected parameter
+            # and compute their distances from the selected parameter.
             subgraph = dependency_graph.build_subgraph(param_name, incoming=True, outgoing=False)
-            distances = {param_name: 0}
-            queue = deque([param_name])
-            while queue:
-                target = queue.popleft()
-                for source in subgraph.incoming[target]:
-                    if source not in distances:
-                        distances[source] = distances[target] + 1
-                        queue.append(source)
+            depths = subgraph.compute_depths()
+            max_depth = max(depths.values())
+            distances = {key: max_depth - value for key, value in depths.items()}
 
+            # Update the depth slider if the parameter selection (and max depth) has changed.
             if selection_changed:
                 updating_depth = True
                 try:
-                    depth_slider.max = max(distances.values())
+                    depth_slider.max = max_depth
                     depth_slider.value = depth_slider.max
                     depth_slider.disabled = depth_slider.max == 0
                 finally:
                     updating_depth = False
 
-            included = {name for name, distance in distances.items() if distance <= depth_slider.value}
-            limited_graph = DependencyGraph()
-            for name in included:
-                limited_graph.add_parameter(name)
-            for target in included:
-                for source in subgraph.incoming[target] & included:
-                    limited_graph.add_edge(source, target)
-            subgraph = limited_graph
-
-            # Organize the nodes based on their depth in the subgraph.
-            depths = subgraph.compute_depths()
+            # Build positions level by level for all the nodes up to the selected depth.
             labels = subgraph._make_readable_graph_labels()
             positions = {}
-            for depth in sorted(set(depths.values())):
-                layer = [name for name, value in depths.items() if value == depth]
+            max_layer_size = 0
+            for curr_dist in range(depth_slider.value + 1):
+                layer = [name for name, value in distances.items() if value == curr_dist]
                 for index, name in enumerate(layer):
-                    positions[name] = (depth, (len(layer) - 1) / 2 - index)
+                    positions[name] = (
+                        depth_slider.value - curr_dist,  # x-coordinate based on depth
+                        (len(layer) - 1) / 2 - index + 10,  # y-coordinate based on layer and index
+                    )
+                max_layer_size = max(max_layer_size, len(layer))
 
+            # Plot each parameter as a node in the graph.
             fig = go.Figure(
                 go.Scatter(
                     x=[positions[name][0] for name in positions],
@@ -931,8 +928,12 @@ def parameter_explorer_dashboard(results, *, model=None):
                     hoverinfo="text",
                 )
             )
-            for target, sources in subgraph.incoming.items():
-                for source in sources:
+
+            # Plot each dependency as an arrow between nodes.
+            for target in positions:
+                for source in subgraph.incoming[target]:
+                    if source not in positions:
+                        continue
                     fig.add_annotation(
                         x=positions[target][0],
                         y=positions[target][1],
@@ -950,23 +951,21 @@ def parameter_explorer_dashboard(results, *, model=None):
                         standoff=10,
                         startstandoff=10,
                     )
-            max_layer_size = max(
-                sum(value == depth for value in depths.values()) for depth in set(depths.values())
-            )
             fig.update_layout(
-                height=max(300, 70 * max_layer_size) + 30,
+                height=max(300, 70 * max_layer_size) + 50,
                 margin={"l": 40, "r": 40, "t": 70, "b": 40},
-                xaxis={"visible": False, "range": [-0.5, max(depths.values()) + 0.5]},
+                xaxis={"visible": False, "range": [-0.5, depth_slider.value + 0.5]},
                 yaxis={"visible": False},
                 showlegend=False,
             )
             display(fig)
 
-    def show_plots():
+    def show_all_output():
         for index in range(2):
             update_summary(index)
         show_dependency_graph()
 
+        # Plot the 1-D histogram for the first node's parameter.
         with plot_outputs[0]:
             plot_outputs[0].clear_output(wait=True)
             node, param = nodes[0].value, parameters[0].value
@@ -983,6 +982,8 @@ def parameter_explorer_dashboard(results, *, model=None):
                     fig.update_layout(xaxis_title=x_label, yaxis_title="Count")
                     display(fig)
 
+        # If the second parameter is available, plot a 2-D histogram or scatter with the first
+        # parameter's values.
         with plot_outputs[1]:
             plot_outputs[1].clear_output()
             node, param = nodes[1].value, parameters[1].value
@@ -1000,7 +1001,7 @@ def parameter_explorer_dashboard(results, *, model=None):
             display(fig)
 
     def update_selectors(_change=None):
-        """Update parameter options after a node selection changes."""
+        """Update the parameter options after a node selection changes."""
         nonlocal all_params
         nonlocal updating
         if updating:
@@ -1029,11 +1030,11 @@ def parameter_explorer_dashboard(results, *, model=None):
             scatter_plot.disabled = parameters[1].disabled
         finally:
             updating = False
-        show_plots()
+        show_all_output()
 
-    def update_plot(_change):
+    def update_all_output(_change):
         if not updating:
-            show_plots()
+            show_all_output()
 
     def update_depth(_change):
         if not updating_depth:
@@ -1043,8 +1044,8 @@ def parameter_explorer_dashboard(results, *, model=None):
     for node_select in nodes:
         node_select.observe(update_selectors, names="value")
     for param_select in parameters:
-        param_select.observe(update_plot, names="value")
-    scatter_plot.observe(update_plot, names="value")
+        param_select.observe(update_all_output, names="value")
+    scatter_plot.observe(update_all_output, names="value")
     depth_slider.observe(update_depth, names="value")
     update_selectors()
 

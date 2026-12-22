@@ -1,9 +1,12 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pandas as pd
 import pytest
 import sncosmo
 
 from lightcurvelynx.astro_utils.passbands import PassbandGroup
+from lightcurvelynx.graph_state import DependencyGraph
 from lightcurvelynx.math_nodes.np_random import NumpyRandomFunc
 from lightcurvelynx.models.sncosmo_models import SncosmoWrapperModel
 from lightcurvelynx.obstable.lsst_obstable import LSSTObsTable
@@ -174,7 +177,7 @@ def test_spatial_dashboard_basic(monkeypatch):
 
 
 def test_parameter_dashboard(monkeypatch, capsys):
-    """Keep node choices stable while updating parameters and histograms."""
+    """Update summaries and plots as parameter selections change."""
     plotly = pytest.importorskip("plotly.graph_objects")
     displayed = []
     cleared = []
@@ -202,38 +205,58 @@ def test_parameter_dashboard(monkeypatch, capsys):
     )
 
     widget = dashboard.parameter_explorer_dashboard(results)
-    instructions, columns, output = widget.children
+    instructions, _, node_row, parameter_row, scatter_row, summary_row, plot_row, graph_section = (
+        widget.children
+    )
     assert isinstance(instructions, widgets.HTML)
     assert "Select a node and parameter" in instructions.value
-    first, second = columns.children
-    _, node1, param1 = first.children
-    _, node2, param2 = second.children
-    assert isinstance(columns, widgets.HBox)
-    assert isinstance(output, widgets.Output)
+    node1, node2 = [column.children[0] for column in node_row.children]
+    param1, param2 = [column.children[0] for column in parameter_row.children]
+    summary1, summary2 = [column.children[0] for column in summary_row.children]
+    output1, output2 = [column.children[0] for column in plot_row.children]
+    scatter = scatter_row.children[1].children[0]
+    slider = graph_section.children[1]
+    assert slider.disabled
+    assert "Provide a model to display parameter dependencies." in capsys.readouterr().out
     options1, options2 = node1.options, node2.options
     assert {value for value in options1} == {"source", "_private", "myNumpyRandomFunc"}
     assert node2.value is None
     assert options2 == ("-None-",) + tuple(options1)
-    assert not node2.disabled and param2.disabled
+    assert not node2.disabled and param2.disabled and scatter.disabled
     node1.value = "source"
-    assert param1.value == "x"
+    param1.value = "x"
 
     fig = displayed[-1]
     assert isinstance(fig.data[0], plotly.Histogram)
     assert list(fig.data[0].x) == [1.0, 2.0]
     assert fig.layout.xaxis.title.text == "source.x"
+    for row in (
+        "<th>Min</th><td>1.0</td>",
+        "<th>Max</th><td>2.0</td>",
+        "<th>Mean</th><td>1.5</td>",
+        "<th>Median</th><td>1.5</td>",
+    ):
+        assert row in summary1.value
+    assert summary2.value == ""
 
     before = len(displayed)
     node2.value = "source"
-    assert len(displayed) == before + 1
+    assert len(displayed) == before + 2
     assert isinstance(displayed[-1].data[0], plotly.Histogram2d)
-    assert not param2.disabled
+    assert not param2.disabled and not scatter.disabled
     param2.value = "y"
     fig = displayed[-1]
     assert isinstance(fig.data[0], plotly.Histogram2d)
     assert list(fig.data[0].x) == [1.0, 2.0]
     assert list(fig.data[0].y) == [3.0, 4.0]
     assert fig.layout.yaxis.title.text == "source.y"
+    assert "<th>Mean</th><td>3.5</td>" in summary2.value
+
+    scatter.value = True
+    assert isinstance(displayed[-1].data[0], plotly.Scatter)
+    assert displayed[-1].data[0].mode == "markers"
+    scatter.value = False
+    assert isinstance(displayed[-1].data[0], plotly.Histogram2d)
 
     param1.value = "y"
     assert list(displayed[-1].data[0].x) == [3.0, 4.0]
@@ -241,8 +264,9 @@ def test_parameter_dashboard(monkeypatch, capsys):
 
     before = len(displayed)
     param2.value = "vector"
-    assert len(displayed) == before
+    assert len(displayed) == before + 1
     assert "Cannot plot source.vector" in capsys.readouterr().out
+    assert "Statistics require scalar values." in summary2.value
     param2.value = "y"
 
     node2.value = "_private"
@@ -250,5 +274,68 @@ def test_parameter_dashboard(monkeypatch, capsys):
     assert list(displayed[-1].data[0].y) == [1.0, 2.0]
     node2.value = "source"
     assert node2.value == "source"
-    assert param2.value == "x"
+    param2.value = "x"
     assert node1.options == options1 and node2.options == options2
+    assert output1 in cleared and output2 in cleared
+
+
+def test_parameter_dashboard_dependency_depth(monkeypatch):
+    """Filter the first parameter's incoming graph by the selected depth."""
+    plotly = pytest.importorskip("plotly.graph_objects")
+    displayed = []
+    monkeypatch.setattr(dashboard, "display", displayed.append)
+
+    graph = DependencyGraph()
+    for name in ("upstream.root", "upstream.middle", "source.x", "source.y", "downstream.value"):
+        graph.add_parameter(name)
+    graph.add_edge("upstream.root", "upstream.middle")
+    graph.add_edge("upstream.middle", "source.x")
+    graph.add_edge("source.x", "downstream.value")
+    model = SimpleNamespace(build_dependency_graph=lambda: graph)
+    results = pd.DataFrame(
+        {"params": [{"source.x": 1.0, "source.y": 3.0}, {"source.x": 2.0, "source.y": 4.0}]}
+    )
+
+    widget = dashboard.parameter_explorer_dashboard(results, model=model)
+    node1 = widget.children[2].children[0].children[0]
+    param1 = widget.children[3].children[0].children[0]
+    node2 = widget.children[2].children[1].children[0]
+    slider = widget.children[-1].children[1]
+    node1.value = "source"
+    param1.value = "x"
+
+    def graph_figure():
+        return next(
+            fig
+            for fig in reversed(displayed)
+            if isinstance(fig.data[0], plotly.Scatter) and fig.data[0].mode == "markers+text"
+        )
+
+    assert (slider.min, slider.max, slider.value, slider.disabled) == (0, 2, 2, False)
+    fig = graph_figure()
+    assert dict(zip(fig.data[0].text, fig.data[0].x, strict=True)) == {
+        "upstream.root": 0,
+        "upstream.middle": 1,
+        "source.x": 2,
+    }
+    assert {(arrow.ax, arrow.x) for arrow in fig.layout.annotations} == {(0, 1), (1, 2)}
+
+    slider.value = 1
+    fig = graph_figure()
+    assert dict(zip(fig.data[0].text, fig.data[0].x, strict=True)) == {
+        "upstream.middle": 0,
+        "source.x": 1,
+    }
+    assert {(arrow.ax, arrow.x) for arrow in fig.layout.annotations} == {(0, 1)}
+    node2.value = "source"
+    assert slider.value == 1
+
+    slider.value = 0
+    fig = graph_figure()
+    assert list(fig.data[0].text) == ["source.x"]
+    assert not fig.layout.annotations
+
+    param1.value = "y"
+    assert (slider.max, slider.value, slider.disabled) == (0, 0, True)
+    param1.value = "x"
+    assert (slider.max, slider.value, slider.disabled) == (2, 2, False)
