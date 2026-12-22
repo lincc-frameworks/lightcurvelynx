@@ -8,6 +8,9 @@ This feature is experimental and may change (or be removed) in future releases.
 """
 
 import warnings
+from collections import deque
+from html import escape
+from numbers import Number
 
 import ipywidgets as widgets
 import numpy as np
@@ -16,7 +19,7 @@ from IPython.display import display
 from matplotlib.colors import to_hex
 
 from lightcurvelynx.astro_utils.mag_flux import flux2mag
-from lightcurvelynx.graph_state import GraphState
+from lightcurvelynx.graph_state import DependencyGraph, GraphState
 from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
@@ -717,12 +720,12 @@ def spatial_explorer_dashboard(results):
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])
 
 
-def parameter_explorer_dashboard(results):
-    """Create a notebook widget for histograms of sampled parameter values.
+def parameter_explorer_dashboard(results, *, model=None):
+    """Create a notebook widget for exploring sampled parameter values.
 
-    Choose a node and parameter for each axis. The plot shows a one-dimensional
-    histogram unless a second node is selected, in which case it shows a
-    two-dimensional histogram. Parameters must have one scalar value per result.
+    The first parameter is shown as a one-dimensional histogram. Selecting a
+    second parameter also displays a two-dimensional histogram or scatter plot.
+    Parameters must have one scalar value per result.
 
     Notes
     -----
@@ -732,6 +735,9 @@ def parameter_explorer_dashboard(results):
     ----------
     results : nested_pandas.NestedFrame
         Nonempty simulation results containing a ``params`` column.
+    model : lightcurvelynx.Model, optional
+        The model used to build the dependency graph. If None, no dependency graph
+        is constructed.
 
     Returns
     -------
@@ -759,17 +765,17 @@ def parameter_explorer_dashboard(results):
     if "params" not in results or results["params"].empty:
         raise ValueError("The results do not contain a params column.")
     graph_state = GraphState.from_list(results["params"])
+    dependency_graph = model.build_dependency_graph() if model is not None else None
 
     # Create the UI controls for selecting nodes and parameters for the histogram axes.
     # Node 0 (x-axis) can be any node. Node 1 (y-axis) can be any node or None.
     instructions = widgets.HTML(
         "<b>Instructions:</b> Select a node and parameter to view its histogram. "
-        "Select a second node and parameter for a 2D histogram; choose '-None-' "
-        "to return to 1D. "
+        "Select a second node and parameter for a 2D histogram or scatter plot. "
     )
     column_labels = [
-        widgets.HTML(value="<b>x-axis selection</b>"),
-        widgets.HTML(value="<b>y-axis selection</b>"),
+        widgets.HTML(value="<b>Parameter Selection</b>"),
+        widgets.HTML(value="<b>Secondary Parameter (y-axis)</b>"),
     ]
     nodes = [widgets.Dropdown(description="Node:") for _ in (1, 2)]
     all_nodes = list(graph_state.states.keys())
@@ -784,11 +790,27 @@ def parameter_explorer_dashboard(results):
     all_params = {node: [param for param in graph_state.states[node]] for node in all_nodes}
     all_params["-None-"] = []
 
-    plot_output = widgets.Output()
+    scatter_plot = widgets.Checkbox(description="Scatter Plot", value=False, disabled=True)
+    summaries = [widgets.HTML() for _ in (1, 2)]
+    plot_outputs = [
+        widgets.Output(layout=widgets.Layout(width="100%", min_width="0", overflow="auto")) for _ in (1, 2)
+    ]
+    depth_slider = widgets.IntSlider(
+        description="Max depth:",
+        min=0,
+        max=0,
+        value=0,
+        disabled=True,
+        continuous_update=False,
+        tooltip="Maximum number of dependency steps from the selected parameter.",
+    )
+    dependency_output = widgets.Output(layout=widgets.Layout(width="100%", overflow="auto"))
 
     # Use a flag to indicate that the selectors are being updated programmatically
     # to avoid triggering multiple redraws.
     updating = False
+    updating_depth = False
+    graph_selection = None
 
     def _scalar_values(node, param):
         """Extract scalar values for a given node and parameter while performing
@@ -803,33 +825,178 @@ def parameter_explorer_dashboard(results):
             return None
         return [None if value is pd.NA else value for value in sampled]
 
-    def show_histogram():
-        with plot_output:
-            plot_output.clear_output(wait=True)
+    def update_summary(index):
+        node, param = nodes[index].value, parameters[index].value
+        if node is None or node == "-None-" or param is None:
+            summaries[index].value = ""
+            return
+
+        values = _scalar_values(node, param)
+        stats = ["N/A"] * 4
+        message = ""
+        if values is None:
+            message = "Statistics require scalar values."
+        else:
+            values = pd.Series(values).dropna()
+            if values.empty:
+                message = "No numeric values available."
+            elif not all(isinstance(value, Number) and not np.iscomplexobj(value) for value in values):
+                message = "Statistics require numeric values."
+            else:
+                values = pd.to_numeric(values)
+                stats = [values.min(), values.max(), values.mean(), values.median()]
+
+        rows = "".join(
+            f"<tr><th>{name}</th><td>{escape(str(value))}</td></tr>"
+            for name, value in zip(("Min", "Max", "Mean", "Median"), stats, strict=True)
+        )
+        summaries[index].value = f"<center><table>{rows}</table><div>{message}</div></center>"
+
+    def show_dependency_graph(force=False):
+        # Check if the selected node for the dependency graph has changed.
+        # If not, we don't need to update the dependency graph.
+        nonlocal graph_selection
+        nonlocal updating_depth
+        selection = (nodes[0].value, parameters[0].value)
+        selection_changed = selection != graph_selection
+        if not selection_changed and not force:
+            return
+        graph_selection = selection
+
+        with dependency_output:
+            dependency_output.clear_output(wait=True)
+
+            # Test all the reasons we might not be able to plot the dependency graph.
+            if dependency_graph is None:
+                depth_slider.disabled = True
+                print("Provide a model to display parameter dependencies.")
+                return
+            node, param = selection
+            if node is None or param is None:
+                depth_slider.disabled = True
+                print("Select a parameter to display its dependencies.")
+                return
+            param_name = GraphState.extended_param_name(node, param)
+            if param_name not in dependency_graph:
+                depth_slider.disabled = True
+                print(f"{param_name} is not in the model's dependency graph.")
+                return
+
+            # Build a subgraph for just the incoming dependencies of the selected parameter
+            subgraph = dependency_graph.build_subgraph(param_name, incoming=True, outgoing=False)
+            distances = {param_name: 0}
+            queue = deque([param_name])
+            while queue:
+                target = queue.popleft()
+                for source in subgraph.incoming[target]:
+                    if source not in distances:
+                        distances[source] = distances[target] + 1
+                        queue.append(source)
+
+            if selection_changed:
+                updating_depth = True
+                try:
+                    depth_slider.max = max(distances.values())
+                    depth_slider.value = depth_slider.max
+                    depth_slider.disabled = depth_slider.max == 0
+                finally:
+                    updating_depth = False
+
+            included = {name for name, distance in distances.items() if distance <= depth_slider.value}
+            limited_graph = DependencyGraph()
+            for name in included:
+                limited_graph.add_parameter(name)
+            for target in included:
+                for source in subgraph.incoming[target] & included:
+                    limited_graph.add_edge(source, target)
+            subgraph = limited_graph
+
+            # Organize the nodes based on their depth in the subgraph.
+            depths = subgraph.compute_depths()
+            labels = subgraph._make_readable_graph_labels()
+            positions = {}
+            for depth in sorted(set(depths.values())):
+                layer = [name for name, value in depths.items() if value == depth]
+                for index, name in enumerate(layer):
+                    positions[name] = (depth, (len(layer) - 1) / 2 - index)
+
+            fig = go.Figure(
+                go.Scatter(
+                    x=[positions[name][0] for name in positions],
+                    y=[positions[name][1] for name in positions],
+                    text=[escape(labels[name]) for name in positions],
+                    mode="markers+text",
+                    textposition="top center",
+                    marker={"size": 20, "color": "lightgray", "line": {"color": "gray", "width": 1}},
+                    hoverinfo="text",
+                )
+            )
+            for target, sources in subgraph.incoming.items():
+                for source in sources:
+                    fig.add_annotation(
+                        x=positions[target][0],
+                        y=positions[target][1],
+                        ax=positions[source][0],
+                        ay=positions[source][1],
+                        xref="x",
+                        yref="y",
+                        axref="x",
+                        ayref="y",
+                        showarrow=True,
+                        arrowhead=2,
+                        arrowsize=1,
+                        arrowwidth=1,
+                        arrowcolor="gray",
+                        standoff=10,
+                        startstandoff=10,
+                    )
+            max_layer_size = max(
+                sum(value == depth for value in depths.values()) for depth in set(depths.values())
+            )
+            fig.update_layout(
+                height=max(300, 70 * max_layer_size) + 30,
+                margin={"l": 40, "r": 40, "t": 70, "b": 40},
+                xaxis={"visible": False, "range": [-0.5, max(depths.values()) + 0.5]},
+                yaxis={"visible": False},
+                showlegend=False,
+            )
+            display(fig)
+
+    def show_plots():
+        for index in range(2):
+            update_summary(index)
+        show_dependency_graph()
+
+        with plot_outputs[0]:
+            plot_outputs[0].clear_output(wait=True)
             node, param = nodes[0].value, parameters[0].value
             if node is None or param is None:
                 print("No parameters available for the first node.")
-                return
-
-            x_values = _scalar_values(node, param)
-            if x_values is None:
-                print(f"Cannot plot {node}.{param}: histogram values must be scalar per result.")
-                return
-            x_label = f"{node}.{param}"
-
-            node, param = nodes[1].value, parameters[1].value
-            if node is None or node == "-None-" or param is None:
-                # Do a 1D histogram if the second node is not selected.
-                fig = go.Figure(go.Histogram(x=x_values))
-                fig.update_layout(xaxis_title=x_label, yaxis_title="Count")
+                x_values = None
             else:
-                # Extract the y-values for the second node and parameter and plot the 2D histogram.
-                y_values = _scalar_values(node, param)
-                if y_values is None:
+                x_values = _scalar_values(node, param)
+                if x_values is None:
                     print(f"Cannot plot {node}.{param}: histogram values must be scalar per result.")
-                    return
+                else:
+                    x_label = f"{node}.{param}"
+                    fig = go.Figure(go.Histogram(x=x_values))
+                    fig.update_layout(xaxis_title=x_label, yaxis_title="Count")
+                    display(fig)
+
+        with plot_outputs[1]:
+            plot_outputs[1].clear_output()
+            node, param = nodes[1].value, parameters[1].value
+            if x_values is None or node is None or node == "-None-" or param is None:
+                return
+            y_values = _scalar_values(node, param)
+            if y_values is None:
+                print(f"Cannot plot {node}.{param}: plot values must be scalar per result.")
+                return
+            if scatter_plot.value:
+                fig = go.Figure(go.Scatter(x=x_values, y=y_values, mode="markers"))
+            else:
                 fig = go.Figure(go.Histogram2d(x=x_values, y=y_values, colorbar={"title": "Count"}))
-                fig.update_layout(xaxis_title=x_label, yaxis_title=f"{node}.{param}")
+            fig.update_layout(xaxis_title=x_label, yaxis_title=f"{node}.{param}")
             display(fig)
 
     def update_selectors(_change=None):
@@ -859,34 +1026,47 @@ def parameter_explorer_dashboard(results):
 
             # Disable the second parameter selector if the second node is not selected.
             parameters[1].disabled = nodes[1].value is None or nodes[1].value == "-None-"
+            scatter_plot.disabled = parameters[1].disabled
         finally:
             updating = False
-        show_histogram()
+        show_plots()
 
     def update_plot(_change):
         if not updating:
-            show_histogram()
+            show_plots()
+
+    def update_depth(_change):
+        if not updating_depth:
+            show_dependency_graph(force=True)
 
     # Handle changes to the node and parameter selectors.
     for node_select in nodes:
         node_select.observe(update_selectors, names="value")
     for param_select in parameters:
         param_select.observe(update_plot, names="value")
+    scatter_plot.observe(update_plot, names="value")
+    depth_slider.observe(update_depth, names="value")
     update_selectors()
 
-    # Set up the instructions, axis selectors, and plot.
+    def aligned_row(left, right):
+        return widgets.HBox(
+            [
+                widgets.VBox([item], layout=widgets.Layout(width="50%", min_width="0"))
+                for item in (left, right)
+            ]
+        )
+
     return widgets.VBox(
         [
             instructions,
-            widgets.HBox(
-                [
-                    widgets.VBox(
-                        [column_labels[i], nodes[i], parameters[i]],
-                        layout=widgets.Layout(width="50%", min_width="0"),
-                    )
-                    for i in range(2)
-                ]
+            aligned_row(*column_labels),
+            aligned_row(*nodes),
+            aligned_row(*parameters),
+            aligned_row(widgets.HTML(), scatter_plot),
+            aligned_row(*summaries),
+            aligned_row(*plot_outputs),
+            widgets.VBox(
+                [widgets.HTML(value="<b>Parameter dependencies</b>"), depth_slider, dependency_output]
             ),
-            plot_output,
         ]
     )
