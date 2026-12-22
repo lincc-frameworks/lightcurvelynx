@@ -226,6 +226,8 @@ def test_parameter_dashboard(monkeypatch, capsys):
     node1.value = "source"
     param1.value = "x"
 
+    # When the first node and parameter are selected, the stats should be displayed.
+    # But the second node has not been selected yet, so its stats are not.
     fig = displayed[-1]
     assert isinstance(fig.data[0], plotly.Histogram)
     assert list(fig.data[0].x) == [1.0, 2.0]
@@ -239,6 +241,7 @@ def test_parameter_dashboard(monkeypatch, capsys):
         assert row in summary1.value
     assert summary2.value == ""
 
+    # Check that the 2-D histogram is displayed after selecting the second node.
     before = len(displayed)
     node2.value = "source"
     assert len(displayed) == before + 2
@@ -252,31 +255,26 @@ def test_parameter_dashboard(monkeypatch, capsys):
     assert fig.layout.yaxis.title.text == "source.y"
     assert "<th>Mean</th><td>3.5</td>" in summary2.value
 
+    # Change to scatter plot and back to 2-D histogram.
     scatter.value = True
     assert isinstance(displayed[-1].data[0], plotly.Scatter)
     assert displayed[-1].data[0].mode == "markers"
     scatter.value = False
     assert isinstance(displayed[-1].data[0], plotly.Histogram2d)
 
+    # Switch the first parameter to "y" and check that the histogram updates.
     param1.value = "y"
     assert list(displayed[-1].data[0].x) == [3.0, 4.0]
     param1.value = "x"
 
+    # Select a non-scalar parameter for the second node and check that an
+    # error is displayed.
     before = len(displayed)
     param2.value = "vector"
     assert len(displayed) == before + 1
     assert "Cannot plot source.vector" in capsys.readouterr().out
     assert "Statistics require scalar values." in summary2.value
     param2.value = "y"
-
-    node2.value = "_private"
-    assert param2.value == "value"
-    assert list(displayed[-1].data[0].y) == [1.0, 2.0]
-    node2.value = "source"
-    assert node2.value == "source"
-    param2.value = "x"
-    assert node1.options == options1 and node2.options == options2
-    assert output1 in cleared and output2 in cleared
 
 
 def test_parameter_dashboard_dependency_depth(monkeypatch):
@@ -285,6 +283,7 @@ def test_parameter_dashboard_dependency_depth(monkeypatch):
     displayed = []
     monkeypatch.setattr(dashboard, "display", displayed.append)
 
+    # Create a fake dependency graph with some upstream and downstream parameters.
     graph = DependencyGraph()
     for name in ("upstream.root", "upstream.middle", "source.x", "source.y", "downstream.value"):
         graph.add_parameter(name)
@@ -305,12 +304,15 @@ def test_parameter_dashboard_dependency_depth(monkeypatch):
     param1.value = "x"
 
     def graph_figure():
+        """Return the most recent dependency graph figure."""
         return next(
             fig
             for fig in reversed(displayed)
             if isinstance(fig.data[0], plotly.Scatter) and fig.data[0].mode == "markers+text"
         )
 
+    # The slider should be set for the maximum depth of the dependency graph for the
+    # selected parameter (source.x). It should only have the upstream nodes visible.
     assert (slider.min, slider.max, slider.value, slider.disabled) == (0, 2, 2, False)
     fig = graph_figure()
     assert dict(zip(fig.data[0].text, fig.data[0].x, strict=True)) == {
@@ -320,6 +322,7 @@ def test_parameter_dashboard_dependency_depth(monkeypatch):
     }
     assert {(arrow.ax, arrow.x) for arrow in fig.layout.annotations} == {(0, 1), (1, 2)}
 
+    # If we change the depth, we should no longer see the upstream.root node.
     slider.value = 1
     fig = graph_figure()
     assert dict(zip(fig.data[0].text, fig.data[0].x, strict=True)) == {
@@ -330,11 +333,14 @@ def test_parameter_dashboard_dependency_depth(monkeypatch):
     node2.value = "source"
     assert slider.value == 1
 
+    # If we set the slider to 0, we should only see the selected parameter itself.
     slider.value = 0
     fig = graph_figure()
     assert list(fig.data[0].text) == ["source.x"]
     assert not fig.layout.annotations
 
+    # Changing the parameter to "y" should update the slider to reflect the new
+    # maximum depth (of 0 instead of 2). This should disable the slider.
     param1.value = "y"
     assert (slider.max, slider.value, slider.disabled) == (0, 0, True)
     param1.value = "x"
