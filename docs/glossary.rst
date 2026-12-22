@@ -109,7 +109,7 @@ This page provides a list of topics with definitions and links to corresponding 
 
 **SEDModel** - ``SEDModel`` is a subclass of the ``BasePhysicalModel`` class that specifically represents flux density of a physical source as a function of time and wavelength.
     
-**SEDTemplate** - ``SEDTemplate`` is a class that represents a spectral energy distribution template as a function of time and wavelength. It stores the flux values on a 2-D grid of phases and wavelengths and provides interpolation methods to evaluate the SED at arbitrary points. It can be created from either a single 3-column array with time, wavelength, and flux density values, or from three separate arrays: a length T array of phases, a length W array of wavelengths, and a T x W array of corresponding flux values.
+**SEDTemplate** - ``SEDTemplate`` is a class that represents a spectral energy distribution template as a function of time and wavelength. It stores the flux values on a 2-D grid of phases and wavelengths and provides interpolation methods to evaluate the SED at arbitrary points. It can be created from either a single 3-column array with time, wavelength, and flux density values, or from three separate arrays: a length T array of phases, a length W array of wavelengths, and a T x W array of corresponding flux values. For more information see the :doc:`SED Template Demo Notebook <notebooks/sed_template_demo>`.
 
 **Spectrograph** - A spectrograph is an instrument that measures the flux density of a source as a function of wavelength. See also :doc:`Multiple Surveys Notebook <notebooks/multiple_surveys>` and :doc:`Spectrograph Demo Notebook <notebooks/pre_executed/spectrograph_demo>`.
 
