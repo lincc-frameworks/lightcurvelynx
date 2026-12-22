@@ -161,3 +161,9 @@ Is it possible to assign each model instance a UUID?
 --------------------------------------------------------------------------------
 
 Yes. You can add a UUID to each model instance by using the ``UUIDNode`` as a parameter in your model. This allows you to track a specific parameter state through subsequent post-processing. For an example, see the :doc:`Debugging Notebook <notebooks/debugging>`.
+
+
+Do you have interactive tools for exploring simulation results?
+--------------------------------------------------------------------------------
+
+Yes. LightCurveLynx provides (experimental) interactive dashboards for exploring simulation results. You can use the :func:`results_explorer_dashboard <lightcurvelynx.utils.dashboard.results_explorer_dashboard>` function to create a notebook widget that allows you to inspect metadata, light curves, and spectra for each simulated object. For more details, see the :doc:`results and output page <results_and_output>` or the :doc:`interactive dashboards notebook <notebooks/interactive_dashboards>`.

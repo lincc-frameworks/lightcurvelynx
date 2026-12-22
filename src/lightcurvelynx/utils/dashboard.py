@@ -21,7 +21,7 @@ from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
 from lightcurvelynx.utils.plotting import _build_colormap
 
 
-def _extract_meta_data(results, position):
+def _extract_meta_data(results, position, *, custom_params=None):
     """Get the object metadata for a given position in the results DataFrame.
 
     Parameters
@@ -30,6 +30,10 @@ def _extract_meta_data(results, position):
         The results DataFrame.
     position : int
         The index of the selected object in the results DataFrame.
+    custom_params : list, optional
+        A list of custom parameter names (in node.parameter format) to include in
+        the metadata.
+        Default is None.
 
     Returns
     -------
@@ -55,6 +59,7 @@ def _extract_meta_data(results, position):
             metadata["First Obs. (MJD)"] = lc["mjd"].min()
             metadata["Last Obs. (MJD)"] = lc["mjd"].max()
             metadata["Peak Flux (nJy)"] = lc["flux"].max()
+            metadata["Num. Saturated"] = lc["is_saturated"].sum()
 
     # Check if the data has spectra and, if so, count the number of unique
     # observation times.
@@ -64,6 +69,13 @@ def _extract_meta_data(results, position):
         if spec is not None and len(spec) > 0:
             num_spectra = len(np.unique(spec["mjd"]))
     metadata["Num. Spectra"] = num_spectra
+
+    # Add custom parameters from the "params" column if specified.
+    if custom_params is not None and "params" in results.columns:
+        params_dict = results["params"].iloc[position]
+        if params_dict is not None:
+            for param_name in custom_params:
+                metadata[param_name] = params_dict.get(param_name, "Not Found")
 
     # Return the metadata as a DataFrame with columns "Attribute" and "Value".
     return pd.DataFrame(
@@ -216,6 +228,8 @@ def _lightcurve_figure(
     graph_state=None,
     survey_info=None,
     plot_magnitudes=False,
+    plot_error_bars=True,
+    t0=None,
 ):
     """Create an interactive Plotly figure for one light curve with subplots for
     each survey.
@@ -236,6 +250,11 @@ def _lightcurve_figure(
     plot_magnitudes : bool, optional
         Whether to plot AB magnitudes instead of fluxes. Nonpositive fluxes are
         omitted. Default is False.
+    plot_error_bars : bool, optional
+        Whether to plot error bars for the flux measurements. Default is True.
+    t0 : float, optional
+        The reference time to plot as a vertical line. If None then no vertical
+        line is plotted. Default is None.
 
     Returns
     -------
@@ -372,22 +391,43 @@ def _lightcurve_figure(
                 go.Scatter(
                     x=(observations["mjd"] - model_start_time).tolist(),
                     y=y_values.tolist(),
-                    customdata=np.array([y_errors, (observations["mjd"])]).T.tolist(),
-                    error_y={"type": "data", "array": y_errors.tolist(), "visible": True},
+                    customdata=np.array(
+                        [
+                            y_errors,
+                            (observations["mjd"]),
+                            observations["filter"],
+                            observations["is_saturated"],
+                        ]
+                    ).T.tolist(),
+                    error_y={"type": "data", "array": y_errors.tolist(), "visible": plot_error_bars},
                     mode="markers",
                     name=f"Obs {name}",
                     legend=legend,
                     legendgroup=name,
                     legendrank=0,  # Group together the observation trace legend entries.
-                    marker={"color": color},
+                    marker={
+                        "color": color,
+                        "symbol": np.where(observations["is_saturated"], "x", "circle").tolist(),
+                    },
                     hovertemplate=(
-                        f"%{{fullData.name}}<br>MJD: %{{customdata[1]:.4f}}"
-                        f"<br>{observation_hover}<extra></extra>"
+                        f"<b>%{{fullData.name}}</b><br>MJD: %{{customdata[1]:.4f}}"
+                        f"<br>{observation_hover}"
+                        f"<br>Filter: %{{customdata[2]}}"
+                        f"<br>Saturated: %{{customdata[3]}}<br><extra></extra>"
                     ),
                 ),
                 row=row,
                 col=1,
             )
+
+            # If we have a t0, plot it.
+            if t0 is not None:
+                fig.add_vline(
+                    x=t0 - model_start_time,
+                    line=dict(color="black", dash="solid"),
+                    row=row,
+                    col=1,
+                )
 
     # Add an overall title for the x-axis and y-axis.
     fig.update_xaxes(
@@ -459,7 +499,13 @@ def _display_parameters(graph_state, parameters_output, hide_internal):
             display(accordion)
 
 
-def results_explorer_dashboard(results, *, model=None, survey_info=None):
+def results_explorer_dashboard(
+    results,
+    *,
+    model=None,
+    survey_info=None,
+    custom_params=None,
+):
     """Create a notebook widget for exploring simulation results.
 
     Enter an object's zero-based row position to see its metadata and light
@@ -488,6 +534,10 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         The surveys used for the simulation, in their original order. Required
         with ``model``. Multiple surveys are shown in vertically stacked plots
         with linked time axes, even when a survey has no observations.
+    custom_params : list of str, optional
+        Custom parameter names to display for each object. Use dot notation for nested
+        parameters, e.g., ``node.param1``. If None, no custom parameters are displayed.
+        Default is None.
 
     Returns
     -------
@@ -542,15 +592,30 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         indent=False,
         style={"description_width": "initial"},
     )
-    has_positions = "ra" in results.columns and "dec" in results.columns
+
     plot_mag = widgets.Checkbox(
         value=False,
-        description="Use Magnitudes",
+        description="Plot Magnitudes",
         indent=False,
+        style={"description_width": "initial"},
+    )
+    plot_error_bars = widgets.Checkbox(
+        value=True,
+        description="Plot Error Bars",
+        indent=False,
+        style={"description_width": "initial"},
+    )
+    plot_t0 = widgets.Checkbox(
+        value=True,
+        description="Plot t0 Line",
+        indent=False,
+        disabled="t0" not in results.columns,
         style={"description_width": "initial"},
     )
     parameters_output = widgets.Output()
     graph_state = None
+
+    has_positions = "ra" in results.columns and "dec" in results.columns
 
     def show_positions_func():
         with position_output:
@@ -565,7 +630,15 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
 
             lightcurve = results["lightcurve"].iloc[position]
             if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
-                lightcurve = pd.DataFrame(columns=["mjd", "flux", "fluxerr", "filter"])
+                lightcurve = pd.DataFrame(
+                    columns=["mjd", "flux", "fluxerr", "filter", "is_saturated"],
+                )
+
+            # Determine whether we are plotting the t0 line.
+            if plot_t0.value and "t0" in results.columns:
+                t0 = results["t0"].iloc[position]
+            else:
+                t0 = None
 
             display(
                 _lightcurve_figure(
@@ -574,6 +647,8 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
                     graph_state=graph_state,
                     survey_info=survey_info,
                     plot_magnitudes=plot_mag.value,
+                    t0=t0,
+                    plot_error_bars=plot_error_bars.value,
                 )
             )
 
@@ -584,7 +659,7 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         # On the left column, we include the object metadata and parameter values.
         with metadata_output:
             metadata_output.clear_output(wait=True)
-            metadata_df = _extract_meta_data(results, position)
+            metadata_df = _extract_meta_data(results, position, custom_params=custom_params)
             display(metadata_df)
 
         # Display saved parameters grouped by node, whether or not a model is provided.
@@ -602,15 +677,32 @@ def results_explorer_dashboard(results, *, model=None, survey_info=None):
         lambda change: _display_parameters(graph_state, parameters_output, change["new"]), names="value"
     )
     plot_mag.observe(lambda change: show_lightcurve(selector.value), names="value")
+    plot_t0.observe(lambda change: show_lightcurve(selector.value), names="value")
+    plot_error_bars.observe(lambda change: show_lightcurve(selector.value), names="value")
     show_object(selector.value)
 
     # Build the overall layout of the dashboard.
+    # The left column contains the metadata, position information, and (optional) parameter controls.
     left_children = [metadata_output, position_output]
     if "params" in results.columns:
         left_children.extend([hide_internal, parameters_output])
     left_column = widgets.VBox(left_children, layout=widgets.Layout(width="35%", min_width="0"))
+
+    # The right column contains the plot controls followed by the plot output.
+    control_box = widgets.VBox(
+        [
+            widgets.HTML("<b>Light Curve Plotting Controls:</b>"),
+            widgets.HBox(
+                [
+                    widgets.VBox([plot_mag, plot_t0]),
+                    widgets.VBox([plot_error_bars]),
+                ]
+            ),
+        ],
+        layout=widgets.Layout(margin="0 0 0 40px"),
+    )
     right_column = widgets.VBox(
-        [plot_mag, plot_output],
+        [control_box, plot_output],
         layout=widgets.Layout(width="65%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])

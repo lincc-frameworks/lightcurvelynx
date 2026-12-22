@@ -16,6 +16,86 @@ widgets = pytest.importorskip("ipywidgets")
 pytest.importorskip("IPython")
 
 
+def test_extract_meta_data():
+    """Test that we can extract the metadata for a given position."""
+    # Create fake results data (using SimulationResultBuilder)
+    num_rows = 3
+    ra = np.array([0.0, 30.0, 60.0])
+    dec = np.array([-30.0, 0.0, 30.0])
+    t0 = 10.0 * np.arange(num_rows).astype(float)
+    redshift = 0.01 * np.arange(num_rows).astype(float)
+    builder = SimulationResultBuilder(ra, dec, t0, redshift)
+
+    mjds = [[0.0, 1.0, 2.0], [1.0], [2.0, 3.0]]
+    filters = [["g", "r", "i"], ["g"], ["g", "r"]]
+    fluxes = [[1.0, 100.0, 1.0], [1.0], [1.0, 2.0]]
+    is_saturated = [[False, True, False], [False], [False, False]]
+
+    # Add object 0 with three observations.
+    for i in range(num_rows):
+        builder.start_new_object(i)
+        builder.add_light_curve_observations(
+            mjd=mjds[i],
+            filter=filters[i],
+            flux=fluxes[i],
+            fluxerr=[0.1] * len(fluxes[i]),
+            flux_perfect=fluxes[i],
+            survey_idx=[1] * len(fluxes[i]),
+            obs_idx=list(range(len(fluxes[i]))),
+            is_saturated=is_saturated[i],
+        )
+
+        # Two spectra for object 2.
+        if i == 2:
+            builder.add_spectra_observations(
+                mjd=0.0,
+                waves=[4000.0, 5000.0, 6000.0],
+                measured_flux=[1.0, 1.0, 1.0],
+                measured_flux_perfect=[1.0, 1.0, 1.0],
+                measured_flux_error=[0.1, 0.1, 0.1],
+                instrument="inst1",
+            )
+            builder.add_spectra_observations(
+                mjd=10.0,
+                waves=[4000.0, 5000.0, 6000.0],
+                measured_flux=[1.0, 1.0, 1.0],
+                measured_flux_perfect=[1.0, 1.0, 1.0],
+                measured_flux_error=[0.1, 0.1, 0.1],
+                instrument="inst1",
+            )
+
+        builder.append_current_object()
+
+    # Build extract the results from the builder and add fake parameters.
+    results = builder.build_results()
+    results["params"] = [
+        {"node.param1": "value1.1", "node.param2": "value2.1"},
+        {"node.param1": "value1.2"},
+        {"node.param2": "value3.1"},
+    ]
+
+    # Extract the metadata for each object and test that it is as expected.
+    for i in range(3):
+        meta = dashboard._extract_meta_data(results, i, custom_params=["node.param1", "node.param2"])
+
+        # Get a dictionary of key, value for each row.
+        meta_dict = {row["Attribute"]: row["Value"] for _, row in meta.iterrows()}
+
+        num_spectra_expected = 2 if i == 2 else 0
+        assert meta_dict["id"] == i
+        assert meta_dict["ra"] == ra[i]
+        assert meta_dict["dec"] == dec[i]
+        assert meta_dict["t0"] == t0[i]
+        assert meta_dict["z"] == redshift[i]
+        assert meta_dict["Num. Saturated"] == sum(is_saturated[i])
+        assert meta_dict["nobs"] == len(mjds[i]) + num_spectra_expected
+        assert meta_dict["First Obs. (MJD)"] == mjds[i][0]
+        assert meta_dict["Last Obs. (MJD)"] == mjds[i][-1]
+        assert meta_dict["Num. Spectra"] == num_spectra_expected
+        assert meta_dict["node.param1"] == results["params"][i].get("node.param1", "Not Found")
+        assert meta_dict["node.param2"] == results["params"][i].get("node.param2", "Not Found")
+
+
 def test_sky_figure_ra_orientation():
     """Test that RA increases from right to left on the Mollweide projection."""
     pytest.importorskip("plotly.graph_objects")
