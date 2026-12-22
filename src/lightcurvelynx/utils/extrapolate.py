@@ -509,7 +509,7 @@ class LinearFit(FluxExtrapolationModel):
 
 
 class LinearFitOnMag(FluxExtrapolationModel):
-    """Linear extrapolation based on a linear fit to the coverted magnitude of the last few points.
+    """Linear extrapolation based on a linear fit to the converted magnitude of the last few points.
 
     Parameters
     ----------

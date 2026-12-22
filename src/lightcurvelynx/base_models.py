@@ -873,7 +873,7 @@ class ParameterizedNode:
         partial[self.node_string] = {}
         for name, setter_info in self.setters.items():
             if setter_info.allow_gradient:
-                # Anything wth allow_gradient == True goes in the PyTree.
+                # Anything with allow_gradient == True goes in the PyTree.
                 partial[self.node_string][name] = graph_state[self.node_string][name]
             elif setter_info.dependency is not None:
                 # We only recursively check parameters above non-gradient nodes.

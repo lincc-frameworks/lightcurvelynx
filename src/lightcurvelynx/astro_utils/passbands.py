@@ -228,7 +228,7 @@ class PassbandGroup:
         trim_quantile: float | None = 1e-3,
         units: Literal["nm", "A"] | None = "A",
     ) -> "PassbandGroup":
-        """Load the passbands from a directory where the directorty name corresponds
+        """Load the passbands from a directory where the directory name corresponds
         to the survey and the file names correspond to the filters::
 
             path_to_survey_dir/survey_name/filter_name.dat

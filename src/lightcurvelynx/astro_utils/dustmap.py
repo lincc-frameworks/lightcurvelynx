@@ -1,6 +1,6 @@
 """A wrapper for querying dust maps and returning E(B-V) values.
 
-This module supports a variety of external dustmaps libaries, but
+This module supports a variety of external dustmaps libraries, but
 was primarily designed to work with the dustmaps package:
 https://github.com/gregreen/dustmaps
 

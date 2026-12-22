@@ -202,7 +202,7 @@ def test_redback_models_bounded_toy() -> None:
     assert model.minwave() is None
     assert model.maxwave() is None
 
-    # We can evalute the model.
+    # We can evaluate the model.
     state = model.sample_parameters()
     times = np.array([-10.0, -5.0, 0.5, 10.0, 15.0]) + t0
     waves_ang = np.array([1000.0, 2000.0])

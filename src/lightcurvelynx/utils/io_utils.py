@@ -71,7 +71,7 @@ class SquashOutput:
 
         # Redirect output streams.
         if self._stdout_to_log:
-            # Create a log writter if needed, and redirect stdout and stderr to it.
+            # Create a log writer if needed, and redirect stdout and stderr to it.
             if self._stdout_logger is None:
                 self._stdout_logger = SquashOutput._LoggerWriter(
                     self._logger,

@@ -53,7 +53,7 @@ def get_fnu_to_flam_multiplier(fnu_unit, wave_unit, flam_unit):
 
 
 def flam_to_fnu(flux_flam, wavelengths, *, wave_unit, flam_unit, fnu_unit):
-    """Covert flux from f_lambda unit to f_nu unit.
+    """Convert flux from f_lambda unit to f_nu unit.
 
     Parameters
     ----------
@@ -100,7 +100,7 @@ def flam_to_fnu(flux_flam, wavelengths, *, wave_unit, flam_unit, fnu_unit):
 
 def fnu_to_flam(flux_fnu, wavelengths, *, wave_unit, flam_unit, fnu_unit):
     """
-    Covert flux from f_nu unit to f_lambda unit
+    Convert flux from f_nu unit to f_lambda unit
 
     Parameters
     ----------

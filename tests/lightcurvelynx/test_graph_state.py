@@ -101,7 +101,7 @@ def test_create_single_sample_graph_state():
     with pytest.raises(ValueError):
         state.set("b", "v1.v3", 10.0)
 
-    # We faile to create a GraphState with a negative number of samples.
+    # We failed to create a GraphState with a negative number of samples.
     with pytest.raises(ValueError):
         _ = GraphState(-1)
 
@@ -343,7 +343,7 @@ def test_create_multi_sample_graph_state():
     # We can access a list of all the parameter names.
     assert state.get_all_params_names() == ["a.v1", "a.v2", "b.v1"]
 
-    # Check tht we can get all the values for a specific node and sample.
+    # Check that we can get all the values for a specific node and sample.
     a_vals = state.get_node_state("a")
     assert len(a_vals) == 2
     assert a_vals["v1"] == 1.0

@@ -939,7 +939,7 @@ class MilkyWayCoordSampler(NumpyRandomFunc, CiteClass):
                 dec[missing_mask] = new_dec
                 distance_pc[missing_mask] = np.atleast_1d(coords.distance.pc)
 
-                # Recheck the new points (old points are alread known).
+                # Recheck the new points (old points are already known).
                 missing_mask[missing_mask] = ~self._check_seen(new_ra, new_dec)
                 num_missing = np.sum(missing_mask)
                 iter_num += 1

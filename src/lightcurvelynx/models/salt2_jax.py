@@ -16,7 +16,7 @@ class SALT2JaxModel(SEDModel, CiteClass):
         flux(time, wave) = x0 * [M0(time, wave) + x1 * M1(time, wave)] * exp(c * CL(wave))
 
     where ``x0``, ``x1``, and ``c`` are given parameters, ``M0`` is the average spectral sequence,
-    ``M1`` is the first compoment to describe variability, and ``CL`` is the average color
+    ``M1`` is the first component to describe variability, and ``CL`` is the average color
     correction law.
 
     We use the formulation in sncosmo where CL is defined such that::

@@ -196,7 +196,7 @@ class HostmassX1Distr:
 
     def _p(self, x1, hostmass=9.0):
         """
-        The probablity of having a value of x1 given a hostmass.
+        The probability of having a value of x1 given a hostmass.
 
         Parameters
         ----------
@@ -208,7 +208,7 @@ class HostmassX1Distr:
         Returns
         -------
         p: numpy.ndarray
-            The probablity.
+            The probability.
         """
 
         p = np.exp(-(np.minimum(0, x1) ** 2))

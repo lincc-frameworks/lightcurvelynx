@@ -990,7 +990,7 @@ def test_simulate_parallel_dask(test_data_dir):
 
 
 def test_simulate_parallel_processes(test_data_dir):
-    """Test an end to end run of simulating the light curves paralle with processes."""
+    """Test an end to end run of simulating the light curves in parallel with processes."""
     # Load the OpSim data.
     opsim_db = OpSim.from_db(test_data_dir / "opsim_small.db")
 
@@ -1287,7 +1287,7 @@ def test_simulate_single_lightcurve(test_data_dir):
 
 def test_simulate_with_time_window(test_data_dir):
     """Test an end to end run of simulating with a limited time window."""
-    # Create a toy OpSim database with two pointings over a series of tiems.
+    # Create a toy OpSim database with two pointings over a series of times.
     # Create a fake opsim data frame with just time, RA, and dec.
     values = {
         "observationStartMJD": np.arange(50.0),

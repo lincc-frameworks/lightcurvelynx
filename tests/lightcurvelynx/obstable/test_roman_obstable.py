@@ -71,7 +71,7 @@ def test_calculate_skynoise():
 
 
 def test_noise_calculation():
-    """Test that the noise calucation returns the right range."""
+    """Test that the noise calculation returns the right range."""
     apt_table = make_random_apt_table()
     # The Roman exposure time calculator (PSF fit) gives SNR=10 for a point source with
     # mag=24.5 in F129 at zodi level 2.0 for an exposure time of 73 seconds.
