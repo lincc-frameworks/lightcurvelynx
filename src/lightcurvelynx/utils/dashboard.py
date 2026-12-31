@@ -863,8 +863,11 @@ def parameter_explorer_dashboard(model, survey_info):
     def _is_editable(name, value):
         """Determine if a value is editable in the dashboard. We only
         allow strings, booleans, integers, floats, and None to be edited.
-        Arrays and other types are read-only.
+        Arrays and other types are read-only. Also prevents editing of the
+        "function_node_result" parameter.
         """
+        if name == "function_node_result":
+            return False
         return value is None or (
             not isinstance(value, np.ndarray)
             and isinstance(value, (str, bool, int, float, np.bool_, np.integer, np.floating))
@@ -897,7 +900,7 @@ def parameter_explorer_dashboard(model, survey_info):
                 value=str(value),
                 description=param_name,
                 disabled=not editable,
-                tooltip=None if editable else "This value type is read-only.",
+                tooltip=None if editable else "This value is read-only.",
                 style={"description_width": "initial"},
                 layout=widgets.Layout(width="100%"),
             )
@@ -912,7 +915,7 @@ def parameter_explorer_dashboard(model, survey_info):
             internal = node_name.startswith("_") or any(name in node_name for name in _INTERNAL_MATH_NODES)
             node_widget.layout.display = "none" if hide_internal.value and internal else ""
 
-    def show_lightcurve(state):
+    def _show_lightcurve(state):
         """Run the simulation and display the lightcurve for the given state."""
         results = simulate_lightcurves(model, 1, surveys, graph_state=state, progress_bar=False)
         lightcurve = None if len(results) == 0 else results["lightcurve"].iloc[0]
@@ -922,18 +925,18 @@ def parameter_explorer_dashboard(model, survey_info):
         else:
             display(_lightcurve_figure(lightcurve, survey_info=surveys))
 
-    def update_fields(state):
-        """Update the UI fields (parameter text boxes)to reflect the current state."""
+    def _update_fields(state):
+        """Update the UI fields (parameter text boxes) to reflect the current state."""
         for key, field in controls.items():
             node_name, param_name = key
             value = state.states[node_name][param_name]
             field.value = str(value)
             field.disabled = not _is_editable(param_name, value)
-            field.tooltip = "This value type is read-only." if field.disabled else None
+            field.tooltip = "This value is read-only." if field.disabled else None
             original_text[key] = str(value)
         status.value = ""
 
-    def apply_edits(_button):
+    def _apply_edits(_button):
         nonlocal graph_state
         edits = {}
         for (node_name, param_name), field in controls.items():
@@ -967,9 +970,9 @@ def parameter_explorer_dashboard(model, survey_info):
                     raise ValueError("The parameter explorer requires a single sampled object.")
             else:
                 new_state = graph_state
-            show_lightcurve(new_state)
+            _show_lightcurve(new_state)
             graph_state = new_state
-            update_fields(graph_state)
+            _update_fields(graph_state)
 
     def reset_parameters(_button):
         nonlocal graph_state
@@ -977,16 +980,16 @@ def parameter_explorer_dashboard(model, survey_info):
             new_state = model.sample_parameters(num_samples=1)
             if new_state.num_samples != 1:
                 raise ValueError("The parameter explorer requires a single sampled object.")
-            show_lightcurve(new_state)
+            _show_lightcurve(new_state)
             graph_state = new_state
-            update_fields(graph_state)
+            _update_fields(graph_state)
 
     hide_internal.observe(_update_visibility, names="value")
-    apply_button.on_click(apply_edits)
+    apply_button.on_click(_apply_edits)
     reset_button.on_click(reset_parameters)
     _update_visibility()
     with plot_output:
-        show_lightcurve(graph_state)
+        _show_lightcurve(graph_state)
 
     left_column = widgets.VBox(
         [hide_internal, widgets.HBox([apply_button, reset_button]), status, *node_widgets.values()],
