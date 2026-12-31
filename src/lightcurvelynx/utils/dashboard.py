@@ -7,6 +7,8 @@ which can be installed with:
 This feature is experimental and may change (or be removed) in future releases.
 """
 
+import ast
+import html
 import warnings
 
 import ipywidgets as widgets
@@ -18,6 +20,7 @@ from matplotlib.colors import to_hex
 from lightcurvelynx.astro_utils.mag_flux import flux2mag
 from lightcurvelynx.graph_state import GraphState
 from lightcurvelynx.math_nodes import _INTERNAL_MATH_NODES
+from lightcurvelynx.simulate import simulate_lightcurves
 from lightcurvelynx.utils.plotting import _build_colormap
 
 
@@ -805,3 +808,189 @@ def spatial_explorer_dashboard(results):
         layout=widgets.Layout(width="70%", min_width="0"),
     )
     return widgets.VBox([selector, widgets.HBox([left_column, right_column])])
+
+
+def parameter_explorer_dashboard(model, survey_info):
+    """Create a notebook widget for manually exploring the parameter space
+    of a model.
+
+    The dashboard samples one graph state and displays its parameters by node.
+    Apply edits to recompute dependent parameters and simulate the survey light
+    curve. Unrelated sampled values are retained. The checkbox hides internal
+    nodes without discarding their edits. Reset resamples all parameters and
+    displays the resulting light curve.
+
+    Strings, booleans, integers, floats, and None can be edited. Other values
+    are displayed as read-only. Each Apply generates a new noisy survey light
+    curve.
+
+    Parameters
+    ----------
+    model : BasePhysicalModel
+        The model used for the simulation.
+    survey_info : SurveyInfo or list of SurveyInfo
+        The surveys used for the simulation.
+
+    Returns
+    -------
+    ipywidgets.VBox
+        Display the returned widget in a live Jupyter notebook.
+    """
+    try:
+        import ipywidgets as widgets
+    except ModuleNotFoundError as exc:
+        if exc.name != "ipywidgets":
+            raise  # pragma: no cover
+        raise ImportError(
+            "Install the dashboard dependencies with pip install 'lightcurvelynx[dashboard]'."
+        ) from exc  # pragma: no cover
+
+    # Sample a single graph state from the model to initialize the dashboard.
+    graph_state = model.sample_parameters(num_samples=1)
+    surveys = survey_info if isinstance(survey_info, list) else [survey_info]
+    dependency_graph = model.build_dependency_graph()
+
+    # Create the dashboard controls and outputs.
+    hide_internal = widgets.Checkbox(value=True, description="Hide Internal Nodes", indent=False)
+    apply_button = widgets.Button(description="Apply")
+    reset_button = widgets.Button(description="Reset")
+    status = widgets.HTML()
+    plot_output = widgets.Output()
+    controls = {}
+    original_text = {}
+    node_widgets = {}
+
+    def _is_editable(name, value):
+        """Determine if a value is editable in the dashboard. We only
+        allow strings, booleans, integers, floats, and None to be edited.
+        Arrays and other types are read-only.
+        """
+        return value is None or (
+            not isinstance(value, np.ndarray)
+            and isinstance(value, (str, bool, int, float, np.bool_, np.integer, np.floating))
+        )
+
+    def _parse_value(text, original):
+        """Parse the text input into the appropriate type based on the original value.
+        We only support strings, booleans, integers, floats, and None.
+        """
+        if isinstance(original, str):
+            return text
+        if isinstance(original, (bool, np.bool_)):
+            value = ast.literal_eval(text)
+            if not isinstance(value, bool):
+                raise ValueError("Expected True or False.")
+            return type(original)(value)
+        if isinstance(original, (float, np.floating)):
+            return type(original)(text)
+        if isinstance(original, (int, np.integer)):
+            return type(original)(text)
+        raise ValueError("Expected a string, boolean, integer, float, or None.")
+
+    # Format and create the parameter fields for each node in the model.
+    for node_name, node_params in graph_state.states.items():
+        fields = []
+        for param_name, value in node_params.items():
+            key = (node_name, param_name)
+            editable = _is_editable(param_name, value)
+            field = widgets.Text(
+                value=str(value),
+                description=param_name,
+                disabled=not editable,
+                tooltip=None if editable else "This value type is read-only.",
+                style={"description_width": "initial"},
+                layout=widgets.Layout(width="100%"),
+            )
+            controls[key] = field
+            original_text[key] = str(value)
+            fields.append(field)
+        node_widgets[node_name] = widgets.VBox([widgets.HTML(f"<b>{html.escape(node_name)}</b>"), *fields])
+
+    def _update_visibility(_change=None):
+        """Update the visibility of nodes based on the hide_internal toggle."""
+        for node_name, node_widget in node_widgets.items():
+            internal = node_name.startswith("_") or any(name in node_name for name in _INTERNAL_MATH_NODES)
+            node_widget.layout.display = "none" if hide_internal.value and internal else ""
+
+    def show_lightcurve(state):
+        """Run the simulation and display the lightcurve for the given state."""
+        results = simulate_lightcurves(model, 1, surveys, graph_state=state, progress_bar=False)
+        lightcurve = None if len(results) == 0 else results["lightcurve"].iloc[0]
+        plot_output.clear_output(wait=True)
+        if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
+            display(widgets.HTML("No survey observations for this object."))
+        else:
+            display(_lightcurve_figure(lightcurve, survey_info=surveys))
+
+    def update_fields(state):
+        """Update the UI fields (parameter text boxes)to reflect the current state."""
+        for key, field in controls.items():
+            node_name, param_name = key
+            value = state.states[node_name][param_name]
+            field.value = str(value)
+            field.disabled = not _is_editable(param_name, value)
+            field.tooltip = "This value type is read-only." if field.disabled else None
+            original_text[key] = str(value)
+        status.value = ""
+
+    def apply_edits(_button):
+        nonlocal graph_state
+        edits = {}
+        for (node_name, param_name), field in controls.items():
+            if field.disabled or field.value == original_text[(node_name, param_name)]:
+                continue
+            try:
+                edits[(node_name, param_name)] = _parse_value(
+                    field.value, graph_state.states[node_name][param_name]
+                )
+            except (ValueError, TypeError, SyntaxError, OverflowError) as exc:
+                message = html.escape(f"{node_name}.{param_name}: {exc}")
+                status.value = f"<span style='color: red'>{message}</span>"
+                return
+
+        with plot_output:
+            if edits:
+                affected = set()
+                for node_name, param_name in edits:
+                    name = GraphState.extended_param_name(node_name, param_name)
+                    if name in dependency_graph:
+                        affected.update(dependency_graph.build_subgraph(name, incoming=False).all_params)
+                given_args = {}
+                for node_name, params in graph_state.states.items():
+                    for param_name, value in params.items():
+                        key = (node_name, param_name)
+                        name = GraphState.extended_param_name(node_name, param_name)
+                        if key in edits or name not in affected:
+                            given_args.setdefault(node_name, {})[param_name] = edits.get(key, value)
+                new_state = model.sample_parameters(given_args=given_args, num_samples=1)
+                if new_state.num_samples != 1:
+                    raise ValueError("The parameter explorer requires a single sampled object.")
+            else:
+                new_state = graph_state
+            show_lightcurve(new_state)
+            graph_state = new_state
+            update_fields(graph_state)
+
+    def reset_parameters(_button):
+        nonlocal graph_state
+        with plot_output:
+            new_state = model.sample_parameters(num_samples=1)
+            if new_state.num_samples != 1:
+                raise ValueError("The parameter explorer requires a single sampled object.")
+            show_lightcurve(new_state)
+            graph_state = new_state
+            update_fields(graph_state)
+
+    hide_internal.observe(_update_visibility, names="value")
+    apply_button.on_click(apply_edits)
+    reset_button.on_click(reset_parameters)
+    _update_visibility()
+    with plot_output:
+        show_lightcurve(graph_state)
+
+    left_column = widgets.VBox(
+        [hide_internal, widgets.HBox([apply_button, reset_button]), status, *node_widgets.values()],
+        layout=widgets.Layout(width="35%", min_width="0"),
+    )
+    right_column = widgets.VBox([plot_output], layout=widgets.Layout(width="65%", min_width="0"))
+    return widgets.VBox([widgets.HBox([left_column, right_column])])
