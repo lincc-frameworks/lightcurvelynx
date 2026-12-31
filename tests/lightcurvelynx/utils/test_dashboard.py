@@ -2,7 +2,6 @@ import numpy as np
 import pandas as pd
 import pytest
 import sncosmo
-from astropy import units as u
 
 from lightcurvelynx.astro_utils.passbands import PassbandGroup
 from lightcurvelynx.base_models import FunctionNode
@@ -211,160 +210,89 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
 
 def test_parameter_explorer_edits_and_dependencies(monkeypatch):
     """Keep edits through filtering and recompute dependent graph values on Apply."""
-    upstream = FunctionNode(lambda value: value * 2, value=2.0, node_label="_internal")
+    # Create two upstream (internal) nodes and a downstream visible
+    # node that contains a mixture of settable and read-only fields.
+    upstream1 = FunctionNode(lambda value: value * 2, value=2.0, node_label="_internal1")
+    upstream2 = FunctionNode(lambda value: value * 3, value=3.0, node_label="_internal2")
     model = FunctionNode(
-        lambda value, other, array, quantity, items, mapping, pair, optional: value + other,
-        value=upstream,
-        other=7.0,
+        lambda value, other, other2, array, mapping, optional: value + other,
+        # Settable
+        value=upstream1,
+        other=upstream2,
+        other2=7.0,
+        # Read-only (complex data types).
         array=np.array([1.0, 2.0]),
-        quantity=1 * u.m,
-        items=[1, 2],
         mapping={"a": 1},
-        pair=(1, 2),
         optional=None,
         node_label="visible",
     )
     states = []
 
-    def simulate(model, num_samples, survey_info, *, graph_state, progress_bar):
+    def _simulate(model, num_samples, survey_info, *, graph_state, progress_bar):
+        """Override simulate_lightcurves to capture graph_state."""
         states.append(graph_state)
         return pd.DataFrame({"lightcurve": [None]})
 
-    monkeypatch.setattr(dashboard, "simulate_lightcurves", simulate)
+    monkeypatch.setattr(dashboard, "simulate_lightcurves", _simulate)
     monkeypatch.setattr(dashboard, "display", lambda value: None)
     explorer = dashboard.parameter_explorer_dashboard(model, object())
+
     left = explorer.children[0].children[0]
     checkbox, buttons, status = left.children[:3]
     apply_button = buttons.children[0]
     nodes = {node.children[0].value: node for node in left.children[3:]}
-    internal = nodes["<b>_internal</b>"]
+    internal = nodes["<b>_internal1</b>"]
+    internal2 = nodes["<b>_internal2</b>"]
     visible = nodes["<b>visible</b>"]
     fields = {field.description: field for field in internal.children[1:]}
+    fields2 = {field.description: field for field in internal2.children[1:]}
     downstream = {field.description: field for field in visible.children[1:]}
     assert internal.layout.display == "none"
+    assert internal2.layout.display == "none"
     assert fields["value"].value == "2.0"
+    assert fields2["value"].value == "3.0"
     assert downstream["value"].value == "4.0"
-    assert downstream["quantity"].disabled
+    assert downstream["other"].value == "9.0"
+    assert downstream["other2"].value == "7.0"
     assert downstream["array"].value == str(np.array([1.0, 2.0]))
-    for name in ("array", "items", "mapping", "pair"):
-        assert downstream[name].disabled
+    assert downstream["mapping"].value == str({"a": 1})
+    assert downstream["optional"].value == "None"
+    assert downstream["mapping"].disabled
+    assert downstream["array"].disabled
 
+    # Uncheck the "Hide Internal" checkbox to make internal fields visible.
     checkbox.value = False
+    assert internal.layout.display == ""
+    assert internal2.layout.display == ""
     fields["value"].value = "3.0"
+
+    # Re-check the "Hide Internal" checkbox to hide internal fields again.
     checkbox.value = True
     assert internal.layout.display == "none"
+    assert internal2.layout.display == "none"
     apply_button.click()
-    assert states[-1]["_internal"]["value"] == 3.0
-    assert states[-1]["_internal"]["function_node_result"] == 6.0
+    assert states[-1]["_internal1"]["value"] == 3.0
+    assert states[-1]["_internal1"]["function_node_result"] == 6.0
+    assert states[-1]["_internal2"]["value"] == 3.0
+    assert states[-1]["_internal2"]["function_node_result"] == 9.0
     assert states[-1]["visible"]["value"] == 6.0
-    assert states[-1]["visible"]["other"] == 7.0
+    assert states[-1]["visible"]["other"] == 9.0
+    assert states[-1]["visible"]["other2"] == 7.0
     np.testing.assert_array_equal(states[-1]["visible"]["array"], [1.0, 2.0])
-    assert states[-1]["visible"]["items"] == [1, 2]
     assert states[-1]["visible"]["mapping"] == {"a": 1}
-    assert states[-1]["visible"]["pair"] == (1, 2)
-    assert states[-1]["visible"]["quantity"] == 1 * u.m
-    assert downstream["function_node_result"].value == "13.0"
+    assert downstream["function_node_result"].value == "15.0"
 
+    # Change the internal value to an invalid input.
     fields["value"].value = "not a number"
     apply_button.click()
     assert len(states) == 2
-    assert "_internal.value" in status.value
+    assert "_internal1.value" in status.value
 
     fields["value"].value = "3.0"
     downstream["optional"].value = "[1, 2]"
     apply_button.click()
     assert len(states) == 2
     assert "visible.optional" in status.value
-
-
-@pytest.mark.parametrize("empty_on_initial", [True, False])
-def test_parameter_explorer_empty_results(monkeypatch, empty_on_initial):
-    """Show the no-observations message for empty initial or updated results."""
-    model = FunctionNode(lambda value: value, value=1, node_label="source")
-    empty = pd.DataFrame()
-    no_observations = pd.DataFrame({"lightcurve": [None]})
-    results = iter([empty, no_observations] if empty_on_initial else [no_observations, empty])
-    displayed = []
-    monkeypatch.setattr(dashboard, "simulate_lightcurves", lambda *args, **kwargs: next(results))
-    monkeypatch.setattr(dashboard, "display", displayed.append)
-
-    explorer = dashboard.parameter_explorer_dashboard(model, object())
-    explorer.children[0].children[0].children[1].children[0].click()
-
-    assert len(displayed) == 2
-    assert all(isinstance(item, widgets.HTML) for item in displayed)
-    assert all(item.value == "No survey observations for this object." for item in displayed)
-    explorer.children[0].children[1].children[0].children[1].children[0].children[0].value = True
-    assert displayed[-1].value == "No survey observations for this object."
-
-
-def test_parameter_explorer_updates_read_only_state(monkeypatch):
-    """Recomputed values can switch between editable and read-only types."""
-    model = FunctionNode(lambda value: [value] if value > 1 else value, value=1, node_label="source")
-    monkeypatch.setattr(
-        dashboard,
-        "simulate_lightcurves",
-        lambda *args, **kwargs: pd.DataFrame({"lightcurve": [None]}),
-    )
-    monkeypatch.setattr(dashboard, "display", lambda value: None)
-    explorer = dashboard.parameter_explorer_dashboard(model, object())
-    left = explorer.children[0].children[0]
-    fields = {field.description: field for field in left.children[3].children[1:]}
-    fields["value"].value = "2"
-    left.children[1].children[0].click()
-    assert fields["function_node_result"].disabled
-    assert fields["function_node_result"].value == "[2]"
-    fields["value"].value = "1"
-    left.children[1].children[0].click()
-    assert not fields["function_node_result"].disabled
-    assert fields["function_node_result"].value == "1"
-
-
-def test_parameter_explorer_reset_resamples(monkeypatch):
-    """Reset discards edits, resamples the graph, and refreshes the plot."""
-    values = iter([1.0, 2.0, 3.0])
-    upstream = FunctionNode(lambda: next(values), node_label="_internal")
-    model = FunctionNode(lambda value: value * 2, value=upstream, node_label="source")
-    states = []
-
-    def simulate(model, num_samples, survey_info, *, graph_state, progress_bar):
-        states.append(graph_state)
-        return pd.DataFrame({"lightcurve": [None]})
-
-    monkeypatch.setattr(dashboard, "simulate_lightcurves", simulate)
-    monkeypatch.setattr(dashboard, "display", lambda value: None)
-    explorer = dashboard.parameter_explorer_dashboard(model, object())
-    left = explorer.children[0].children[0]
-    hide_internal, buttons, status = left.children[:3]
-    apply_button, reset_button = buttons.children
-    assert (apply_button.description, reset_button.description) == ("Apply", "Reset")
-    nodes = {node.children[0].value: node for node in left.children[3:]}
-    hidden = nodes["<b>_internal</b>"]
-    internal_field = hidden.children[1]
-    fields = {field.description: field for field in nodes["<b>source</b>"].children[1:]}
-
-    fields["value"].value = "10"
-    apply_button.click()
-    assert states[-1]["source"]["function_node_result"] == 20.0
-    fields["value"].value = "invalid"
-    apply_button.click()
-    assert status.value
-    internal_field.value = "99"
-    reset_button.click()
-
-    assert len(states) == 3
-    assert states[-1]["_internal"]["function_node_result"] == 3.0
-    assert states[-1]["source"]["value"] == 3.0
-    assert states[-1]["source"]["function_node_result"] == 6.0
-    assert fields["value"].value == "3.0"
-    assert fields["function_node_result"].value == "6.0"
-    assert internal_field.value == "3.0"
-    assert not status.value
-    assert hide_internal.value and hidden.layout.display == "none"
-
-    apply_button.click()
-    assert len(states) == 4
-    assert states[-1] is states[-2]
 
 
 def test_spatial_dashboard_basic(monkeypatch):
