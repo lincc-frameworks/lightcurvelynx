@@ -1329,6 +1329,15 @@ def test_dependency_graph_subgraphs():
     assert dep_graph.get_all_dependencies("a.1") == set()
     assert dep_graph.get_all_dependencies("e.1") == set()
 
+    # We can check which nodes are not dependent on anything else.
+    assert not dep_graph.is_dependent("a.1")
+    assert not dep_graph.is_dependent("c.1")
+    assert not dep_graph.is_dependent("e.1")
+    assert dep_graph.is_dependent("b.1")
+    assert dep_graph.is_dependent("d.1")
+    assert dep_graph.is_dependent("c.2")
+    assert dep_graph.is_dependent("d.2")
+
     # We fail with an invalid parameter name for get_all_dependencies.
     with pytest.raises(KeyError):
         dep_graph.get_all_dependencies("invalid.1")

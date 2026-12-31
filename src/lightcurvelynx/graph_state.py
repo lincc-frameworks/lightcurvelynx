@@ -961,6 +961,12 @@ class DependencyGraph:
         self.incoming[to_param].add(from_param)
         self.outgoing[from_param].add(to_param)
 
+    def is_dependent(self, param_name):
+        """Check if the parameter has any dependencies (i.e., incoming edges)."""
+        if param_name not in self.all_params:
+            raise KeyError(f"Parameter '{param_name}' not found in the graph.")  # pragma: no cover
+        return len(self.incoming[param_name]) > 0
+
     def get_all_dependencies(self, param_name):
         """Get the parameters that the given parameter depends on, including transitive dependencies.
 
