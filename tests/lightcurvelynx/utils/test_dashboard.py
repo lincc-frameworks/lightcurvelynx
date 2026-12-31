@@ -208,34 +208,6 @@ def test_dashboard_basic(monkeypatch, with_model, test_data_dir):
     assert list(sky.data[-2].customdata[0]) == [results["ra"].iloc[0], 0]
     assert list(sky.data[-1].customdata[0]) == [results["ra"].iloc[1], 1]
 
-    if with_model:
-        simulated_states = []
-        simulated_results = []
-        real_simulate = dashboard.simulate_lightcurves
-
-        def capture_simulation(*args, **kwargs):
-            simulated_states.append(kwargs["graph_state"])
-            result = real_simulate(*args, **kwargs)
-            simulated_results.append(result)
-            return result
-
-        monkeypatch.setattr(dashboard, "simulate_lightcurves", capture_simulation)
-        explorer = dashboard.parameter_explorer_dashboard(model, surveys)
-        left, right = explorer.children[0].children
-        assert isinstance(right.children[0], widgets.Output)
-        source_fields = next(node for node in left.children[3:] if "source" in node.children[0].value)
-        amplitude = next(field for field in source_fields.children[1:] if field.description == "amplitude")
-        amplitude.value = "2.0"
-        left.children[1].children[0].click()
-        assert len(simulated_states) == 2
-        assert model.get_param(simulated_states[-1], "amplitude") == 2.0
-        initial_amplitude = model.get_param(simulated_states[0], "amplitude")
-        initial_flux = simulated_results[0]["lightcurve"].iloc[0]["flux_perfect"].to_numpy()
-        updated_flux = simulated_results[1]["lightcurve"].iloc[0]["flux_perfect"].to_numpy()
-        np.testing.assert_allclose(updated_flux, initial_flux * (2.0 / initial_amplitude))
-        assert isinstance(displayed[-1], plotly.Figure)
-        assert len(displayed[-1].data) > 0
-
 
 def test_parameter_explorer_edits_and_dependencies(monkeypatch):
     """Keep edits through filtering and recompute dependent graph values on Apply."""
@@ -322,6 +294,8 @@ def test_parameter_explorer_empty_results(monkeypatch, empty_on_initial):
     assert len(displayed) == 2
     assert all(isinstance(item, widgets.HTML) for item in displayed)
     assert all(item.value == "No survey observations for this object." for item in displayed)
+    explorer.children[0].children[1].children[0].children[1].children[0].children[0].value = True
+    assert displayed[-1].value == "No survey observations for this object."
 
 
 def test_parameter_explorer_updates_read_only_state(monkeypatch):

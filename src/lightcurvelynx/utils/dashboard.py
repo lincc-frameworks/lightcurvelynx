@@ -822,7 +822,8 @@ def parameter_explorer_dashboard(model, survey_info):
 
     Strings, booleans, integers, floats, and None can be edited. Other values
     are displayed as read-only. Each Apply generates a new noisy survey light
-    curve.
+    curve. Plot controls switch between flux and magnitude and show or hide t0
+    and error bars without resimulating the light curve.
 
     Parameters
     ----------
@@ -851,14 +852,34 @@ def parameter_explorer_dashboard(model, survey_info):
     dependency_graph = model.build_dependency_graph()
 
     # Create the dashboard controls and outputs.
+    plot_mag = widgets.Checkbox(
+        value=False,
+        description="Plot Magnitudes",
+        indent=False,
+        style={"description_width": "initial"},
+    )
+    plot_error_bars = widgets.Checkbox(
+        value=True,
+        description="Plot Error Bars",
+        indent=False,
+        style={"description_width": "initial"},
+    )
+    plot_t0 = widgets.Checkbox(
+        value=True,
+        description="Plot t0 Line",
+        indent=False,
+        style={"description_width": "initial"},
+    )
     hide_internal = widgets.Checkbox(value=True, description="Hide Internal Nodes", indent=False)
     apply_button = widgets.Button(description="Apply")
-    reset_button = widgets.Button(description="Reset")
+    reset_button = widgets.Button(description="Reset/Resample")
     status = widgets.HTML()
     plot_output = widgets.Output()
     controls = {}
     original_text = {}
     node_widgets = {}
+    plotted_results = None
+    plotted_state = None
 
     def _is_editable(name, value):
         """Determine if a value is editable in the dashboard. We only
@@ -915,15 +936,33 @@ def parameter_explorer_dashboard(model, survey_info):
             internal = node_name.startswith("_") or any(name in node_name for name in _INTERNAL_MATH_NODES)
             node_widget.layout.display = "none" if hide_internal.value and internal else ""
 
-    def _show_lightcurve(state):
+    def _redraw_lightcurve(_change=None):
+        """Draw the light curves."""
+        with plot_output:
+            lightcurve = None if len(plotted_results) == 0 else plotted_results["lightcurve"].iloc[0]
+            plot_output.clear_output(wait=True)
+            if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
+                display(widgets.HTML("No survey observations for this object."))
+            else:
+                t0 = plotted_results["t0"].iloc[0] if plot_t0.value and "t0" in plotted_results else None
+                display(
+                    _lightcurve_figure(
+                        lightcurve,
+                        model=model,
+                        graph_state=plotted_state,
+                        survey_info=surveys,
+                        plot_magnitudes=plot_mag.value,
+                        t0=t0,
+                        plot_error_bars=plot_error_bars.value,
+                    )
+                )
+
+    def _generate_lightcurve(state):
         """Run the simulation and display the lightcurve for the given state."""
-        results = simulate_lightcurves(model, 1, surveys, graph_state=state, progress_bar=False)
-        lightcurve = None if len(results) == 0 else results["lightcurve"].iloc[0]
-        plot_output.clear_output(wait=True)
-        if lightcurve is None or lightcurve is pd.NA or lightcurve.empty:
-            display(widgets.HTML("No survey observations for this object."))
-        else:
-            display(_lightcurve_figure(lightcurve, survey_info=surveys))
+        nonlocal plotted_results, plotted_state
+        plotted_results = simulate_lightcurves(model, 1, surveys, graph_state=state, progress_bar=False)
+        plotted_state = state
+        _redraw_lightcurve()
 
     def _update_fields(state):
         """Update the UI fields (parameter text boxes) to reflect the current state."""
@@ -953,11 +992,16 @@ def parameter_explorer_dashboard(model, survey_info):
 
         with plot_output:
             if edits:
+                # For every node in the edits dictionary, use the dependency graph to
+                # find all affected parameters.
                 affected = set()
                 for node_name, param_name in edits:
                     name = GraphState.extended_param_name(node_name, param_name)
                     if name in dependency_graph:
                         affected.update(dependency_graph.build_subgraph(name, incoming=False).all_params)
+
+                # Assemble a list of given arguments for the model, including both edited
+                # and unaffected parameters.
                 given_args = {}
                 for node_name, params in graph_state.states.items():
                     for param_name, value in params.items():
@@ -965,35 +1009,54 @@ def parameter_explorer_dashboard(model, survey_info):
                         name = GraphState.extended_param_name(node_name, param_name)
                         if key in edits or name not in affected:
                             given_args.setdefault(node_name, {})[param_name] = edits.get(key, value)
+
+                # Create a new state by sampling parameters based on the given arguments.
                 new_state = model.sample_parameters(given_args=given_args, num_samples=1)
-                if new_state.num_samples != 1:
-                    raise ValueError("The parameter explorer requires a single sampled object.")
             else:
                 new_state = graph_state
-            _show_lightcurve(new_state)
+            _generate_lightcurve(new_state)
             graph_state = new_state
             _update_fields(graph_state)
 
     def reset_parameters(_button):
+        """Reset all parameters to a new sampled state."""
         nonlocal graph_state
         with plot_output:
             new_state = model.sample_parameters(num_samples=1)
             if new_state.num_samples != 1:
                 raise ValueError("The parameter explorer requires a single sampled object.")
-            _show_lightcurve(new_state)
+            _generate_lightcurve(new_state)
             graph_state = new_state
             _update_fields(graph_state)
 
     hide_internal.observe(_update_visibility, names="value")
+    plot_mag.observe(_redraw_lightcurve, names="value")
+    plot_t0.observe(_redraw_lightcurve, names="value")
+    plot_error_bars.observe(_redraw_lightcurve, names="value")
     apply_button.on_click(_apply_edits)
     reset_button.on_click(reset_parameters)
     _update_visibility()
     with plot_output:
-        _show_lightcurve(graph_state)
+        _generate_lightcurve(graph_state)
 
     left_column = widgets.VBox(
         [hide_internal, widgets.HBox([apply_button, reset_button]), status, *node_widgets.values()],
         layout=widgets.Layout(width="35%", min_width="0"),
     )
-    right_column = widgets.VBox([plot_output], layout=widgets.Layout(width="65%", min_width="0"))
+    control_box = widgets.VBox(
+        [
+            widgets.HTML("<b>Light Curve Plotting Controls:</b>"),
+            widgets.HBox(
+                [
+                    widgets.VBox([plot_mag, plot_t0]),
+                    widgets.VBox([plot_error_bars]),
+                ]
+            ),
+        ],
+        layout=widgets.Layout(margin="0 0 0 40px"),
+    )
+    right_column = widgets.VBox(
+        [control_box, plot_output],
+        layout=widgets.Layout(width="65%", min_width="0"),
+    )
     return widgets.VBox([widgets.HBox([left_column, right_column])])
